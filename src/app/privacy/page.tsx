@@ -78,7 +78,7 @@ export default function PrivacyPage() {
                 </p>
              </div>
              <div className="border-t border-zinc-100 pt-8 text-center text-xs text-zinc-500">
-               <p>Privacy enquiries: <a className="font-semibold text-primary" href="mailto:mail@urbanautoexpress.com">mail@urbanautoexpress.com</a> · <a className="font-semibold text-primary" href="tel:+254785860753">+254 785 860 753</a></p>
+               <p>Privacy enquiries: <a className="font-semibold text-primary" href="mailto:mail@urbanautoexpress.com">mail@urbanautoexpress.com</a> · <a className="font-semibold text-primary" href="tel:+254789622622">+254 789 622 622</a></p>
                <p className="mt-3"><Link href="/terms" className="text-primary hover:underline">Terms of Service</Link> · <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link></p>
              </div>
           </div>

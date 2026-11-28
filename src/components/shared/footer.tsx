@@ -92,9 +92,9 @@ export function Footer() {
                 <span>Main Highway, Naka Center<br />Nakuru, Kenya</span>
               </li>
               <li>
-                <a href="tel:+254785860753" className="inline-flex min-h-11 items-center gap-3 text-sm text-zinc-700 transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <a href="tel:+254789622622" className="inline-flex min-h-11 items-center gap-3 text-sm text-zinc-700 transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                   <Phone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span>+254 785 860 753</span>
+                  <span>+254 789 622 622</span>
                 </a>
               </li>
               <li>
@@ -111,7 +111,7 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href="https://wa.me/254785860753" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold text-[#167C45] transition-colors hover:text-[#105D34] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <a href="https://wa.me/254789622622" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold text-[#167C45] transition-colors hover:text-[#105D34] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                   <WhatsAppIcon className="h-4 w-4 shrink-0" />
                   <span>Chat with us on WhatsApp</span>
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

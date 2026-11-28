@@ -121,7 +121,7 @@ export class HardwareService {
            .size('normal')
            .line(settings?.branchName || "NAKA CENTER BRANCH")
            .line(settings?.location || "NAKURU, KENYA")
-           .line(`TEL: ${settings?.phone || "0785860753"}`);
+           .line(`TEL: ${settings?.phone || "0789622622"}`);
     
     if (settings?.vatNumber) {
       encoder.line(`PIN: ${settings.vatNumber}`);

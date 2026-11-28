@@ -107,13 +107,13 @@ export default function ContactPage() {
                        </div>
                     </div>
 
-                    <a href="tel:0785860753" className="flex items-start gap-6 group">
+                    <a href="tel:0789622622" className="flex items-start gap-6 group">
                        <div className="w-14 h-14 rounded-xl bg-zinc-50 flex items-center justify-center text-zinc-300 group-hover:bg-primary group-hover:text-white transition-all shadow-sm">
                           <Phone className="w-6 h-6" />
                        </div>
                        <div className="space-y-1">
                           <p className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Direct Line</p>
-                          <p className="text-lg font-black text-zinc-900 uppercase tracking-tighter leading-none pt-1">0785860753</p>
+                          <p className="text-lg font-black text-zinc-900 uppercase tracking-tighter leading-none pt-1">0789622622</p>
                        </div>
                     </a>
                  </div>

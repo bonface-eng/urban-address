@@ -39,7 +39,7 @@ export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
   carwashHeader: 'URBAN AUTO EXPRESS',
   branchName: 'NAKA CENTER BRANCH',
   location: 'NAKURU, KENYA',
-  phone: '0785860753',
+  phone: '0789622622',
   paybill: '222111',
   accountNo: '035',
   loungePaybill: '516600',

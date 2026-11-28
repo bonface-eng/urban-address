@@ -49,7 +49,7 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
 
   const branchName = settings?.branchName || 'NAKA CENTER BRANCH';
   const location = settings?.location || 'NAKURU, KENYA';
-  const tel = settings?.phone || '0785860753';
+  const tel = settings?.phone || '0789622622';
   const reportDate = new Date();
 
   // Aggregate metrics from orders

@@ -17,7 +17,7 @@ export function exportAsReceiptText(data: any[], fileName: string, headers?: Rec
   let content = "";
   content += center("URBAN EXPRESS") + "\n";
   content += center("NAKA CENTER, NAKURU") + "\n";
-  content += center("TEL: 0785860753") + "\n";
+  content += center("TEL: 0789622622") + "\n";
   content += dSep + "\n";
   content += center(fileName.toUpperCase().replace(/_/g, ' ')) + "\n";
   content += dSep + "\n";

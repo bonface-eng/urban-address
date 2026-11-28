@@ -137,7 +137,7 @@ export function CarWashCatalog({
               className="h-12 rounded-xl border-zinc-200 bg-white px-5 text-[11px] font-black uppercase tracking-[0.16em] text-zinc-800 hover:border-[#167C45] hover:text-[#167C45]"
             >
               <a
-                href="https://wa.me/254785860753?text=Hello%20Urban%20Auto%20Express%2C%20I%20would%20like%20to%20inquire%20about%20a%20car%20wash%20service."
+                href="https://wa.me/254789622622?text=Hello%20Urban%20Auto%20Express%2C%20I%20would%20like%20to%20inquire%20about%20a%20car%20wash%20service."
                 target="_blank"
                 rel="noopener noreferrer"
               >

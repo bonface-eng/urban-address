@@ -111,7 +111,7 @@ export default function ProductDetailPage() {
     const priceStr = product.price !== null ? `(KES ${(product.price * quantity).toLocaleString()})` : `(Price on Request)`;
     const message = `Hi Urban Auto Express, I would like to order ${quantity}x ${product.name} ${priceStr}. Product Ref: ${product.id}`;
     const encoded = encodeURIComponent(message);
-    window.open(`https://wa.me/254785860753?text=${encoded}`, '_blank');
+    window.open(`https://wa.me/254789622622?text=${encoded}`, '_blank');
   };
 
   if (loading) {

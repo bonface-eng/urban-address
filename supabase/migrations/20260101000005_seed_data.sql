@@ -36,7 +36,7 @@ VALUES (
     'latitude', -0.2875484,
     'longitude', 36.1076805
   ),
-  '0785860753',
+  '0789622622',
   'SYSTEM_SEED',
   'SYSTEM_SEED'
 )
@@ -53,7 +53,7 @@ VALUES (
     'carwashHeader', 'URBAN AUTO EXPRESS',
     'branchName', 'NAKA CENTER BRANCH',
     'location', 'NAKURU, KENYA',
-    'phone', '0785860753',
+    'phone', '0789622622',
     'paybill', '222111',
     'accountNo', '035',
     'loungePaybill', '516600',

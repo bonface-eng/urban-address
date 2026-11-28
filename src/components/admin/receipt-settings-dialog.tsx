@@ -147,7 +147,7 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                     <Input 
                       value={formData.phone} 
                       onChange={e => handleChange('phone', e.target.value)} 
-                      placeholder="e.g. 0785860753"
+                      placeholder="e.g. 0789622622"
                       className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
                       required
                     />

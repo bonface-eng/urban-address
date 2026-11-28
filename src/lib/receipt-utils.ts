@@ -34,7 +34,7 @@ export function generateReceiptTxt(data: any, settings?: any): string {
 
   const branchName = settings?.branchName || 'NAKA CENTER BRANCH';
   const location = settings?.location || 'NAKURU, KENYA';
-  const tel = settings?.phone || '0785860753';
+  const tel = settings?.phone || '0789622622';
   const dateObj = new Date(data.timestamp || Date.now());
   const orderId = data.displayId || data.id || `UAX-${Math.random().toString(36).substring(7).toUpperCase()}`;
 
