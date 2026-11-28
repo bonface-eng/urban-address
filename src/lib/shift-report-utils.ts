@@ -18,6 +18,7 @@ export interface ShiftReportParams {
     location?: string;
     phone?: string;
     vatNumber?: string;
+    legalEntityName?: string;
   };
 }
 
@@ -261,8 +262,8 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
   }
   out += dSep + "\n";
 
-  out += "\n" + center("DRIVEN BY PRECISION") + "\n";
-  out += center("URBAN EXPRESS BUSINESS OS") + "\n";
+  const legalEntity = settings?.legalEntityName || 'URBAN AUTO EXPRESS LTD';
+  out += center(legalEntity.toUpperCase()) + "\n";
   out += dSep + "\n";
 
   return out;

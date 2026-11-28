@@ -1,6 +1,7 @@
 'use client';
 
 import { Firestore } from '@/lib/db';
+import { PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
 // @ts-expect-error esc-pos-encoder does not ship TypeScript declaration files
 import EscPosEncoder from 'esc-pos-encoder';
 
@@ -74,19 +75,16 @@ export class HardwareService {
     const isUnpaid = orderData.status === 'PENDING' || !orderData.status;
     const isMovement = orderData.reportType === 'FAST-MOVING-REPORT' || orderData.reportType === 'SLOW-MOVING-REPORT';
 
-    let brand = settings?.storeHeader || 'URBAN ACCESSORIES';
-    let paybill = settings?.paybill || '222111';
-    let account = settings?.accountNo || '035';
-
+    let brand = settings?.storeHeader || SYSTEM_CONFIG.BUSINESS.NAME;
+    if (brand === 'URBAN ACCESSORIES') brand = SYSTEM_CONFIG.BUSINESS.NAME;
     if (orderData.type === 'LOUNGE') {
       brand = settings?.loungeHeader || 'URBAN ADDRESS';
-      paybill = settings?.loungePaybill || '516600';
-      account = settings?.loungeAccountNo || '449449';
-    } else if (orderData.type === 'STORE' || orderData.type === 'CARWASH') {
-      brand = orderData.type === 'CARWASH' ? (settings?.carwashHeader || 'URBAN AUTO EXPRESS') : (settings?.storeHeader || 'URBAN ACCESSORIES');
-      paybill = settings?.paybill || '222111';
-      account = settings?.accountNo || '035';
+    } else if (orderData.type === 'CARWASH') {
+      brand = settings?.carwashHeader || 'URBAN AUTO EXPRESS';
     }
+
+    const paybill = settings?.paybill && settings.paybill !== '516600' ? settings.paybill : PAYMENT_CONFIG.PAYBILL;
+    const account = settings?.accountNo && settings.accountNo !== '035' && settings.accountNo !== '449449' ? settings.accountNo : PAYMENT_CONFIG.ACCOUNT_NO;
     
     const dateObj = new Date(orderData.timestamp || Date.now());
 
@@ -111,9 +109,10 @@ export class HardwareService {
     }
 
     // Prominent Status Tag
-    encoder.size('double')
-           .line(isUnpaid ? "-NOT PAID RECEIPT-" : "-PAID RECEIPT-")
-           .size('normal')
+    const topTag = isReport
+      ? (orderData.reportType === 'Z-REPORT' ? "-- Z-REPORT (CLOSURE) --" : orderData.reportType === 'LOW-STOCK-REPORT' ? "-- PROCUREMENT LIST --" : "-- AUDIT REPORT --")
+      : (isUnpaid ? "-- QUOTATION - NOT A RECEIPT --" : "-- PAID RECEIPT --");
+    encoder.line(topTag)
            .newline();
 
     encoder.size('double')
@@ -204,22 +203,27 @@ export class HardwareService {
     encoder.line("-".repeat(cols));
 
     if (!isReport) {
-      encoder.line(`SUBTOTAL`.padEnd(20) + `KES ${orderData.total.toLocaleString()}`.padStart(22))
-             .size('double')
-             .line(`GRAND TOTAL`.padEnd(10) + `KES ${orderData.total.toLocaleString()}`.padStart(11))
+      if (Number(orderData.discount) > 0) {
+        const subtotalVal = orderData.subtotal !== undefined ? Number(orderData.subtotal) : (Number(orderData.total || 0) + Number(orderData.discount));
+        encoder.line(`SUBTOTAL`.padEnd(20) + `KES ${subtotalVal.toLocaleString()}`.padStart(cols - 20))
+               .line(`DISCOUNT`.padEnd(20) + `-KES ${Number(orderData.discount).toLocaleString()}`.padStart(cols - 20));
+      }
+      encoder.size('double')
+             .line(`GRAND TOTAL`.padEnd(10) + `KES ${Number(orderData.total || 0).toLocaleString()}`.padStart(11))
              .size('normal')
              .line("-".repeat(cols));
       
       if (!isUnpaid) {
-        encoder.line(`PAYMENT: ${orderData.paymentMethod || 'CASH'}`.padEnd(cols))
+        const payMethodStr = orderData.paymentRef ? `${orderData.paymentMethod || 'CASH'} (${orderData.paymentRef})` : (orderData.paymentMethod || 'CASH');
+        encoder.line(`PAYMENT: ${payMethodStr.toUpperCase()}`.padEnd(cols))
                .line(`STATUS: *** PAID ***`.padEnd(cols));
       } else {
-        encoder.line("STATUS: *** NOT PAID ***".padEnd(cols))
+        encoder.line("STATUS: *** QUOTATION - NOT A RECEIPT ***".padEnd(cols))
                .line("SETTLEMENT REQUIRED AT COUNTER".padEnd(cols));
       }
     } else {
       encoder.size('double')
-             .line(`TOTAL VOL`.padEnd(10) + `KES ${orderData.total.toLocaleString()}`.padStart(11))
+             .line(`TOTAL VOL`.padEnd(10) + `KES ${Number(orderData.total || 0).toLocaleString()}`.padStart(11))
              .size('normal');
     }
 
@@ -231,7 +235,14 @@ export class HardwareService {
       encoder.line("THIS IS NOT A FISCAL RECEIPT")
              .line("PLEASE SETTLE AT THE COUNTER")
              .newline();
+    } else {
+      encoder.line("THANK YOU FOR YOUR PATRONAGE")
+             .newline();
     }
+
+    const legalEntity = settings?.legalEntityName || SYSTEM_CONFIG.BUSINESS.LEGAL_NAME || 'URBAN AUTO EXPRESS LTD';
+    encoder.line(legalEntity.toUpperCase())
+           .newline();
 
     encoder.line("=".repeat(cols))
            .newline()

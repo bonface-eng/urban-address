@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useReceiptSettings, DEFAULT_RECEIPT_SETTINGS, ReceiptSettings } from '@/hooks/use-receipt-settings';
-import { Settings2, RefreshCcw, Building2, MapPin, Phone, CreditCard, FileText, CheckCircle2, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Settings2, RefreshCcw, CheckCircle2, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 interface ReceiptSettingsDialogProps {
@@ -74,7 +74,7 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                    Address & Contact
                  </TabsTrigger>
                  <TabsTrigger value="footer" className="flex-1 rounded-xl h-full text-[9px] font-black uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-primary transition-all">
-                   Footer & Tax
+                   Footer & Legal
                  </TabsTrigger>
                  <TabsTrigger value="sections" className="flex-1 rounded-xl h-full text-[9px] font-black uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-primary transition-all">
                    Custom Sections
@@ -88,7 +88,7 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                     <Input 
                       value={formData.storeHeader} 
                       onChange={e => handleChange('storeHeader', e.target.value)} 
-                      placeholder="e.g. URBAN ACCESSORIES"
+                      placeholder="e.g. URBAN AUTO EXPRESS"
                       className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
                       required
                     />
@@ -160,13 +160,13 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                           <Input 
                             value={formData.paybill} 
                             onChange={e => handleChange('paybill', e.target.value)} 
-                            placeholder="Paybill" 
+                            placeholder="222111" 
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                           <Input 
                             value={formData.accountNo} 
                             onChange={e => handleChange('accountNo', e.target.value)} 
-                            placeholder="Acc No" 
+                            placeholder="038" 
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                        </div>
@@ -177,13 +177,13 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                           <Input 
                             value={formData.loungePaybill} 
                             onChange={e => handleChange('loungePaybill', e.target.value)} 
-                            placeholder="Paybill" 
+                            placeholder="222111" 
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                           <Input 
                             value={formData.loungeAccountNo} 
                             onChange={e => handleChange('loungeAccountNo', e.target.value)} 
-                            placeholder="Acc No" 
+                            placeholder="038" 
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                        </div>
@@ -191,8 +191,18 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                  </div>
               </TabsContent>
 
-              {/* TAB 3: FOOTER & TAX */}
+              {/* TAB 3: FOOTER & LEGAL */}
               <TabsContent value="footer" className="space-y-4 m-0">
+                 <div className="space-y-1.5">
+                    <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Legal Entity Name</Label>
+                    <Input 
+                      value={formData.legalEntityName || ''} 
+                      onChange={e => handleChange('legalEntityName', e.target.value)} 
+                      placeholder="e.g. URBAN AUTO EXPRESS LTD"
+                      className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
+                    />
+                 </div>
+
                  <div className="space-y-1.5">
                     <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">KRA PIN / VAT Number (Optional)</Label>
                     <Input 
@@ -208,20 +218,19 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                     <Input 
                       value={formData.footerNote} 
                       onChange={e => handleChange('footerNote', e.target.value)} 
-                      placeholder="e.g. Thank you for your patronage"
+                      placeholder="e.g. THANK YOU FOR YOUR PATRONAGE"
                       className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
                       required
                     />
                  </div>
 
                  <div className="space-y-1.5">
-                    <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Bottom System Tagline</Label>
+                    <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Bottom System Tagline (Optional)</Label>
                     <Input 
                       value={formData.footerTagline} 
                       onChange={e => handleChange('footerTagline', e.target.value)} 
-                      placeholder="e.g. Urban Express Business OS"
+                      placeholder="Leave empty or enter custom tagline"
                       className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
-                      required
                     />
                  </div>
               </TabsContent>

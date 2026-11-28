@@ -112,32 +112,126 @@ export default function DocumentsPage() {
   };
 
   const loadTemplatePreview = (template: any) => {
-    const mockOrder = {
-      type: template.unit || 'STORE',
-      status: template.status || 'PAID',
-      reportType: template.reportType,
-      id: `UAX-TMPL-${Math.random().toString(36).substring(7).toUpperCase()}`,
-      total: 4500,
-      timestamp: Date.now(),
-      cashierName: 'Admin Auditor',
-      customerName: 'Sample Customer',
-      customerPhone: '+254 700 000 000',
-      attendantName: template.unit === 'CARWASH' ? 'James Mwangi' : undefined,
-      attendantId: template.unit === 'CARWASH' ? 'sample-attendant' : undefined,
-      tableNumber: template.unit === 'LOUNGE' ? 'T12' : null,
-      plateNumber: template.unit === 'CARWASH' ? 'KDA 123X' : null,
-      vehicleMake: template.unit === 'CARWASH' ? 'Toyota' : undefined,
-      vehicleModel: template.unit === 'CARWASH' ? 'Axio' : undefined,
-      vehicleColor: template.unit === 'CARWASH' ? 'Silver' : undefined,
-      jobType: 'VEHICLE',
-      subtotal: 4500,
-      discount: 250,
-      tax: 0,
-      items: [
-        { name: 'Sample Item 01', quantity: 2, price: 1500, productId: '1' },
-        { name: 'Sample Item 02', quantity: 1, price: 1500, productId: '2' },
-      ]
-    };
+    let mockOrder: any;
+
+    if (template.id === 'STORE_RECEIPT') {
+      mockOrder = {
+        type: 'STORE',
+        status: 'PAID',
+        id: `RCP-STR-${Math.random().toString(36).substring(7).toUpperCase()}`,
+        cashierName: 'Sarah Kimani',
+        customerName: 'Daniel Kiprop',
+        customerPhone: '+254 712 345 678',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Helix Ultra 5W-40 Synthetic 4L', quantity: 1, price: 4200 },
+          { name: 'Denso Iridium Spark Plugs (Pack of 4)', quantity: 1, price: 2800 },
+          { name: 'Genuine Oil Filter Element C-110', quantity: 1, price: 750 },
+        ],
+        subtotal: 7750,
+        discount: 250,
+        total: 7500,
+        paymentMethod: 'M-PESA',
+        paymentRef: 'QHD8372841',
+      };
+    } else if (template.id === 'LOUNGE_BILL') {
+      mockOrder = {
+        type: 'LOUNGE',
+        status: 'PENDING',
+        id: `TAB-LNG-${Math.random().toString(36).substring(7).toUpperCase()}`,
+        tableNumber: 'Table 04',
+        cashierName: 'Kevin Omondi',
+        customerName: 'VIP Table Group',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Prime Aged Ribeye Steak 350g', quantity: 2, price: 1650 },
+          { name: 'Signature Passionfruit Spritz', quantity: 3, price: 450 },
+          { name: 'Crispy Truffle Fries Bowl', quantity: 1, price: 450 },
+          { name: 'Sparkling Mineral Water 750ml', quantity: 2, price: 300 },
+        ],
+        subtotal: 5700,
+        discount: 0,
+        total: 5700,
+      };
+    } else if (template.id === 'CARWASH_QUOTE') {
+      mockOrder = {
+        type: 'CARWASH',
+        status: 'PENDING',
+        id: `QTE-CW-${Math.random().toString(36).substring(7).toUpperCase()}`,
+        cashierName: 'Alex Maina',
+        attendantName: 'James Mwangi',
+        plateNumber: 'KDA 123X',
+        vehicleMake: 'Toyota',
+        vehicleModel: 'Axio',
+        vehicleColor: 'Silver Metallic',
+        customerName: 'Eunice Wangari',
+        customerPhone: '+254 722 000 111',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Executive Underwash & Triple Foam Gloss', quantity: 1, price: 1800 },
+          { name: 'Interior Steam Clean & Dashboard Conditioning', quantity: 1, price: 2200 },
+          { name: 'Engine Compartment Degreasing & Dressing', quantity: 1, price: 1000 },
+        ],
+        subtotal: 5000,
+        discount: 0,
+        total: 5000,
+      };
+    } else if (template.id === 'Z_REPORT') {
+      mockOrder = {
+        type: 'SYSTEM-REPORT',
+        reportType: 'Z-REPORT',
+        status: 'CLOSED',
+        id: `Z-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-01`,
+        cashierName: 'Jane Wambui (Head Cashier)',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Restaurant & Lounge Gross Sales', quantity: 1, price: 48500 },
+          { name: 'Retail Store Auto Accessories Sales', quantity: 1, price: 29400 },
+          { name: 'Carwash & Detailing Gross Sales', quantity: 1, price: 22100 },
+          { name: 'Register Opening Float', quantity: 1, price: 10000 },
+          { name: 'Reconciled Cash Drawer Count', quantity: 1, price: 45000 },
+        ],
+        subtotal: 100000,
+        discount: 0,
+        total: 100000,
+      };
+    } else if (template.id === 'LOW_STOCK') {
+      mockOrder = {
+        type: 'SYSTEM-REPORT',
+        reportType: 'LOW-STOCK-REPORT',
+        status: 'DRAFT',
+        id: `PRC-${new Date().getFullYear()}-094`,
+        cashierName: 'Storekeeper David',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Premium Microfiber Drying Towels (Pack)', quantity: 24, price: 450 },
+          { name: 'High-Foam Concentrated Car Shampoo 5L', quantity: 8, price: 2200 },
+          { name: 'Brake Disc Cleaner Aerosol 500ml', quantity: 20, price: 650 },
+          { name: 'Tyre Shine Gloss Dressing 1L', quantity: 12, price: 850 },
+          { name: 'Oil Filter Element C-113', quantity: 15, price: 550 },
+        ],
+        subtotal: 56650,
+        discount: 0,
+        total: 56650,
+      };
+    } else {
+      mockOrder = {
+        type: template.unit || 'STORE',
+        status: template.status || 'PAID',
+        reportType: template.reportType,
+        id: `UAX-TMPL-${Math.random().toString(36).substring(7).toUpperCase()}`,
+        cashierName: 'Admin Auditor',
+        timestamp: Date.now(),
+        items: [
+          { name: 'Sample Item 01', quantity: 2, price: 1500 },
+          { name: 'Sample Item 02', quantity: 1, price: 1500 },
+        ],
+        subtotal: 4500,
+        discount: 0,
+        total: 4500,
+      };
+    }
+
     setSelectedTemplate(mockOrder);
   };
 
