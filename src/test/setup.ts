@@ -2,6 +2,10 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
+// UI tests create Supabase client objects but never connect to a project.
+process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://127.0.0.1:54321';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'unit-test-only-anon-token';
+
 // 1. Create stable mock functions that can be referenced in tests
 export const mockUseFirestore = vi.fn((): any => ({}));
 export const mockUseCollection = vi.fn((): { data: any[] | null; loading: boolean; error?: any } => ({ data: [], loading: false, error: null }));

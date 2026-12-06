@@ -32,6 +32,10 @@ const CATEGORY_ICONS: Record<CarWashCategory, React.ComponentType<{ className?: 
   'Exterior & Protection': ShieldCheck,
   Restoration: Wrench,
   Engine: Cog,
+  Detailing: Sparkles,
+  Special: Wrench,
+  'Carpets and Rugs': Sparkles,
+  Maintenance: Cog,
 };
 
 interface CarWashCatalogProps {
@@ -49,10 +53,7 @@ export function CarWashCatalog({
   );
 
   useEffect(() => {
-    if (providedServices) {
-      setLiveServices(providedServices.filter((s) => s.isActive !== false));
-      return;
-    }
+    if (providedServices) return;
 
     const controller = new AbortController();
     fetch('/api/public/carwash-services', { signal: controller.signal })
@@ -69,12 +70,13 @@ export function CarWashCatalog({
     return () => controller.abort();
   }, [providedServices]);
 
+  const sourceServices = providedServices ?? liveServices;
   const activeServices = useMemo(
     () =>
-      [...liveServices]
+      [...sourceServices]
         .filter((s) => s.isActive !== false)
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name)),
-    [liveServices]
+    [sourceServices]
   );
 
   const groupedCategories = useMemo(() => {

@@ -13,6 +13,7 @@ import type { SupabaseClient, User as SupabaseUser, Session } from '@supabase/su
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase/config';
+import { validatePublicSupabaseEnv } from '@/lib/env';
 
 export interface User {
   id: string;
@@ -139,6 +140,7 @@ export function getAuth(appOrClient?: any): Auth & { currentUser: User | null } 
 export function initializeApp(_config?: any, name?: string): SupabaseClient {
   if (name) {
     // Ephemeral secondary client (e.g. for terminal enrollment verification without overwriting current session)
+    validatePublicSupabaseEnv();
     return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         persistSession: false,

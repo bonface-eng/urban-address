@@ -19,11 +19,11 @@ export function getSupabaseAdminClient(): SupabaseClient {
   }
 
   const serviceKey = SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceKey && !process.env.VITEST) {
+  if (!serviceKey) {
     throw new Error('[SUPABASE_ADMIN] Missing SUPABASE_SERVICE_ROLE_KEY.');
   }
 
-  adminClient = createClient(SUPABASE_URL, serviceKey || 'vitest-placeholder-service-key', {
+  adminClient = createClient(SUPABASE_URL, serviceKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

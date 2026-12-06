@@ -5,6 +5,7 @@ import { getAdminApp } from '@/lib/db/admin';
 import { sendTransactionalEmail } from '@/lib/resend';
 import { passwordResetEmail } from '@/lib/email/templates';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase/config';
+import { validatePublicSupabaseEnv } from '@/lib/env';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
           await sendTransactionalEmail({ sender: 'auth', to: user.email, ...emailContent });
         } else {
           // Fallback to Supabase Auth's native reset email when Resend is not configured.
+          validatePublicSupabaseEnv();
           const pubClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
             auth: { persistSession: false, autoRefreshToken: false },
           });

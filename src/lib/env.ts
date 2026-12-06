@@ -51,13 +51,4 @@ export function validateMigrationEnv(): void {
   }
 }
 
-// Run immediately on module import when not in a mocked unit-test run
-if (typeof process !== 'undefined' && !process.env.VITEST) {
-  if (typeof window === 'undefined') {
-    validateServerSupabaseEnv();
-  } else {
-    validatePublicSupabaseEnv();
-  }
-}
-
 export { PUBLIC_REQUIRED, SERVER_REQUIRED };

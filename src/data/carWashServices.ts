@@ -3,7 +3,11 @@ export type CarWashCategory =
   | 'Interior'
   | 'Exterior & Protection'
   | 'Restoration'
-  | 'Engine';
+  | 'Engine'
+  | 'Detailing'
+  | 'Special'
+  | 'Carpets and Rugs'
+  | 'Maintenance';
 
 export type CarWashPricingType = 'fixed' | 'range' | 'tiers';
 
@@ -42,6 +46,10 @@ export const CAR_WASH_CATEGORIES: readonly CarWashCategory[] = [
   'Exterior & Protection',
   'Restoration',
   'Engine',
+  'Detailing',
+  'Special',
+  'Carpets and Rugs',
+  'Maintenance',
 ];
 
 const RANGE_PRICE_NOTE = 'Final price depends on vehicle size and condition.';
