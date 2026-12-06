@@ -927,11 +927,11 @@ export default function CarwashPOS() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="min-w-0 space-y-1.5 relative">
               <Label htmlFor="pos-plate-input" className="text-[11px] font-bold text-zinc-600 uppercase tracking-wider px-0.5 block">
-                {jobType === 'VEHICLE' ? 'Plate Number' : 'Reference / Name'}
+                {jobType === 'VEHICLE' ? 'Plate Number (required)' : 'Reference / Name (optional)'}
               </Label>
               <Input
                 id="pos-plate-input"
-                placeholder={jobType === 'VEHICLE' ? 'KDA 123X' : 'e.g. John Doe'}
+                placeholder={jobType === 'VEHICLE' ? 'Enter plate number' : 'e.g. John Doe'}
                 value={plateNumber}
                 onFocus={() => setShowPlateSuggestions(true)}
                 onChange={(e) => {
@@ -940,6 +940,11 @@ export default function CarwashPOS() {
                 }}
                 className="min-h-[44px] h-11 font-bold text-sm px-3 uppercase bg-zinc-50 border-zinc-200 rounded-xl tracking-wide"
               />
+              <p className="text-[10px] leading-4 text-zinc-500 px-1" id="pos-plate-help">
+                {jobType === 'VEHICLE'
+                  ? 'Enter the vehicle plate to enable checkout. Example: KDA 123X.'
+                  : 'A reference is optional for carpet services.'}
+              </p>
               {showPlateSuggestions && plateSuggestions.length > 0 && jobType === 'VEHICLE' && (
                 <div className="absolute left-0 right-0 top-[calc(100%+6px)] bg-white border border-zinc-100 rounded-2xl shadow-2xl z-50 overflow-hidden divide-y divide-zinc-50">
                   {plateSuggestions.map((s) => (

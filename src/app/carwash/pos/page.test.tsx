@@ -242,4 +242,19 @@ describe('CarwashPOS end-to-end flow', () => {
     fireEvent.click(checkout);
     expect(screen.getByTestId('payment-view')).toBeInTheDocument();
   }, 15000);
+
+  it('explains the vehicle plate requirement and enables checkout after an actual plate is entered', async () => {
+    render(<CarwashPOS />);
+    await waitFor(() => expect(screen.getByText('Exterior Wash')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Exterior Wash/i }));
+
+    const checkout = screen.getByRole('button', { name: /Checkout/i });
+    expect(checkout).toBeDisabled();
+    expect(screen.getByText(/Enter the vehicle plate to enable checkout/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Plate Number/i), { target: { value: 'KDA 123X' } });
+    expect(checkout).toBeEnabled();
+    fireEvent.click(checkout);
+    expect(screen.getByTestId('payment-view')).toBeInTheDocument();
+  }, 15000);
 });
