@@ -146,16 +146,15 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                     <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Telephone / Hotline</Label>
                     <Input 
                       value={formData.phone} 
-                      onChange={e => handleChange('phone', e.target.value)} 
-                      placeholder="e.g. 0789622622"
+                      readOnly
+                      aria-label="Business phone number"
                       className="h-14 bg-zinc-50 border-none rounded-2xl px-5 font-bold uppercase"
-                      required
                     />
                  </div>
 
                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                       <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Store Paybill / Acc</Label>
+                       <Label className="text-[10px] font-black uppercase text-zinc-400 px-1">Store / Car Wash Paybill / Acc</Label>
                        <div className="flex gap-2">
                           <Input 
                             value={formData.paybill} 
@@ -165,8 +164,8 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                           />
                           <Input 
                             value={formData.accountNo} 
-                            onChange={e => handleChange('accountNo', e.target.value)} 
-                            placeholder="038" 
+                            readOnly
+                            aria-label="Store and car wash account number"
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                        </div>
@@ -182,8 +181,8 @@ export function ReceiptSettingsDialog({ open, onOpenChange }: ReceiptSettingsDia
                           />
                           <Input 
                             value={formData.loungeAccountNo} 
-                            onChange={e => handleChange('loungeAccountNo', e.target.value)} 
-                            placeholder="038" 
+                            readOnly
+                            aria-label="Lounge account number"
                             className="h-12 bg-zinc-50 border-none rounded-xl px-4 font-bold text-xs"
                           />
                        </div>

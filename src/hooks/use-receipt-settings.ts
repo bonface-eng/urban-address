@@ -6,7 +6,7 @@ import { doc, onSnapshot, setDoc, addDoc, collection } from '@/lib/db';
 import { toast } from '@/hooks/use-toast';
 import { useProfile } from '@/hooks/use-profile';
 
-import { PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
+import { BUSINESS_CONTACT, PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
 
 export interface ReceiptCustomSection {
   id: string;
@@ -42,11 +42,11 @@ export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
   carwashHeader: 'URBAN AUTO EXPRESS',
   branchName: 'NAKA CENTER BRANCH',
   location: 'NAKURU, KENYA',
-  phone: '0789622622',
+  phone: BUSINESS_CONTACT.PHONE,
   paybill: PAYMENT_CONFIG.PAYBILL,
   accountNo: PAYMENT_CONFIG.ACCOUNT_NO,
   loungePaybill: PAYMENT_CONFIG.PAYBILL,
-  loungeAccountNo: PAYMENT_CONFIG.ACCOUNT_NO,
+  loungeAccountNo: PAYMENT_CONFIG.LOUNGE_ACCOUNT_NO,
   vatNumber: 'P051234567Z',
   legalEntityName: SYSTEM_CONFIG.BUSINESS.LEGAL_NAME,
   footerNote: 'THANK YOU FOR YOUR PATRONAGE',
@@ -68,19 +68,17 @@ export function normalizeReceiptSettings(data?: Partial<ReceiptSettings> | null)
     merged.footerTagline = '';
   }
 
-  // Ensure single source of truth for payment details (Paybill 222111, Account No 038)
+  // Keep business account numbers canonical; shared legacy settings can otherwise
+  // print the wrong account on one or more business receipts.
   if (!merged.paybill || merged.paybill === '516600') {
     merged.paybill = PAYMENT_CONFIG.PAYBILL;
   }
-  if (!merged.accountNo || merged.accountNo === '035' || merged.accountNo === '449449') {
-    merged.accountNo = PAYMENT_CONFIG.ACCOUNT_NO;
-  }
+  merged.accountNo = PAYMENT_CONFIG.ACCOUNT_NO;
   if (!merged.loungePaybill || merged.loungePaybill === '516600') {
     merged.loungePaybill = PAYMENT_CONFIG.PAYBILL;
   }
-  if (!merged.loungeAccountNo || merged.loungeAccountNo === '449449' || merged.loungeAccountNo === '035') {
-    merged.loungeAccountNo = PAYMENT_CONFIG.ACCOUNT_NO;
-  }
+  merged.loungeAccountNo = PAYMENT_CONFIG.LOUNGE_ACCOUNT_NO;
+  merged.phone = BUSINESS_CONTACT.PHONE;
 
   if (!merged.legalEntityName) {
     merged.legalEntityName = SYSTEM_CONFIG.BUSINESS.LEGAL_NAME;
@@ -122,12 +120,12 @@ export function useReceiptSettings() {
   const updateSettings = async (newSettings: Partial<ReceiptSettings>) => {
     if (!firestore || !profile) return false;
     try {
-      const merged = {
+      const merged = normalizeReceiptSettings({
         ...settings,
         ...newSettings,
         updatedAt: Date.now(),
         updatedBy: profile.uid
-      };
+      });
 
       await setDoc(doc(firestore, 'settings', 'receipt_config'), merged, { merge: true });
 

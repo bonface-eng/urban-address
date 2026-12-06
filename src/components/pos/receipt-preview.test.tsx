@@ -9,7 +9,7 @@ vi.mock('@/hooks/use-receipt-settings', () => ({
       storeHeader: 'URBAN AUTO EXPRESS',
       branchName: 'NAKA CENTER BRANCH',
       location: 'NAKURU, KENYA',
-      phone: '0789622622',
+      phone: '0711111111',
       paybill: '222111',
       accountNo: '038',
       legalEntityName: 'URBAN AUTO EXPRESS LTD',
@@ -74,7 +74,8 @@ describe('Thermal Receipt Formatting', () => {
     expect(screen.getAllByText(/-- PAID RECEIPT --/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/URBAN AUTO EXPRESS/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/NAKA CENTER BRANCH/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/PAYBILL: 222111 ACC: 038/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/PAYBILL: 222111 ACC: 035/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/TEL: 0789622622/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/SALES RECEIPT/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Oil Filter C-110/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/KES 1,500/i).length).toBeGreaterThan(0);
@@ -114,7 +115,8 @@ describe('Thermal Receipt Formatting', () => {
   it('generates consistent TXT receipts matching the 3 test cases exactly', () => {
     const txt1 = generateReceiptTxt(normalSale);
     expect(txt1).toContain('-- PAID RECEIPT --');
-    expect(txt1).toContain('PAYBILL: 222111 ACC: 038');
+    expect(txt1).toContain('PAYBILL: 222111 ACC: 035');
+    expect(txt1).toContain('TEL: 0789622622');
     expect(txt1).toContain('GRAND TOTAL');
     expect(txt1).not.toContain('SUBTOTAL');
     expect(txt1).not.toContain('DISCOUNT');
@@ -131,5 +133,15 @@ describe('Thermal Receipt Formatting', () => {
     expect(txt3).toContain('TABLE  : Table 04');
     expect(txt3).toContain('GRAND TOTAL');
     expect(txt3).toContain('STATUS: *** PAID ***');
+    expect(txt3).toContain('PAYBILL: 222111 ACC: 038');
+  });
+
+  it('uses the correct account and canonical business phone for each service receipt', () => {
+    const loungeTxt = generateReceiptTxt({ ...loungeOrderWithTable, type: 'LOUNGE' }, { phone: '0700000000', accountNo: '035' });
+    const carwashTxt = generateReceiptTxt({ ...unpaidQuote, type: 'CARWASH' }, { phone: '0700000000', accountNo: '038' });
+    expect(loungeTxt).toContain('PAYBILL: 222111 ACC: 038');
+    expect(carwashTxt).toContain('PAYBILL: 222111 ACC: 035');
+    expect(loungeTxt).toContain('TEL: 0789622622');
+    expect(carwashTxt).toContain('TEL: 0789622622');
   });
 });

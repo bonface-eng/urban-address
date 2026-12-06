@@ -1,6 +1,7 @@
 'use client';
 
 import { useBusinessClock } from '@/hooks/use-business-clock';
+import { calculateCartTotal, sumMoney } from '@/lib/money';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
@@ -217,7 +218,7 @@ export default function StorePOS() {
     const orderData = {
       type: 'STORE' as const,
       status: 'PENDING' as const,
-      total: items.reduce((sum, i) => sum + (i.price * i.quantity), 0),
+      total: calculateCartTotal(items),
       cashierId: activeCashier.uid,
       cashierName: activeCashier.displayName,
       terminalId: activeTerminal?.id || 'UAX-NODE',
@@ -255,7 +256,7 @@ export default function StorePOS() {
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
     if (!firestore || !activeCashier || cart.length === 0) return;
     setIsProcessing(true);
-    const totalValue = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const totalValue = calculateCartTotal(cart);
     const orderData = {
       type: 'STORE' as const,
       status: 'PAID' as const,
@@ -322,7 +323,7 @@ export default function StorePOS() {
     if (!firestore || !activeCashier || cart.length === 0 || !user) throw new Error('The cashier session is not ready.');
     setIsProcessing(true);
     try {
-      const totalValue = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      const totalValue = calculateCartTotal(cart);
       const orderData: any = {
         type: 'STORE',
         status: 'PENDING',
@@ -421,7 +422,7 @@ export default function StorePOS() {
     setIsCartOpen(true);
   };
 
-  const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const total = calculateCartTotal(cart);
 
   if (!isHydrated) {
     return (
@@ -610,7 +611,7 @@ export default function StorePOS() {
             </div>
             <div className="p-8 space-y-4">
                <button 
-                onClick={() => { const periodPaid = todayOrders || []; const total = periodPaid.reduce((sum, o) => sum + o.total, 0); setReceiptData({ type: 'SYSTEM-REPORT', reportType: 'X-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
+                onClick={() => { const periodPaid = todayOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'STORE', reportType: 'X-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
                 className="w-full p-6 bg-zinc-50 rounded-2xl border border-zinc-100 text-left hover:bg-zinc-100 transition-all group flex items-center justify-between"
                >
                   <div>
@@ -620,7 +621,7 @@ export default function StorePOS() {
                   <ChevronRight className="w-4 h-4 text-zinc-200 group-hover:text-primary transition-all" />
                </button>
                <button 
-                onClick={() => { const periodPaid = todayOrders || []; const total = periodPaid.reduce((sum, o) => sum + o.total, 0); setReceiptData({ type: 'SYSTEM-REPORT', reportType: 'Z-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
+                onClick={() => { const periodPaid = todayOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'STORE', reportType: 'Z-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
                 className="w-full p-6 bg-zinc-50 rounded-2xl border border-zinc-100 text-left hover:bg-zinc-100 transition-all group flex items-center justify-between"
                >
                   <div>

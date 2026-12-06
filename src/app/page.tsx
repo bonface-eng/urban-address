@@ -394,7 +394,7 @@ export default function RootLandingPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-x-6 gap-y-3 text-[10px] font-bold text-zinc-700">
-              <a href="tel:+254789622622" className="inline-flex min-h-11 items-center gap-2 hover:text-primary"><Phone className="h-4 w-4 text-primary" /> 0789 622 622</a>
+              <a href="tel:0789622622" className="inline-flex min-h-11 items-center gap-2 hover:text-primary"><Phone className="h-4 w-4 text-primary" /> 0789622622</a>
               <a href="mailto:info@urbanautoexpress.com" className="inline-flex min-h-11 items-center gap-2 hover:text-primary"><Mail className="h-4 w-4 text-primary" /> Email us</a>
               <Link href="/contact" className="inline-flex min-h-11 items-center gap-2 hover:text-primary">Contact support <ArrowRight className="h-3.5 w-3.5" /></Link>
             </div>

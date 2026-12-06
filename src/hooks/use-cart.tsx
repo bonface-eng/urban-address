@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { Product } from '@/lib/types';
+import { calculateCartTotal } from '@/lib/money';
 
 export interface CartItem extends Product {
   quantity: number;
@@ -99,7 +100,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems([]);
   }, []);
 
-  const subtotal = useMemo(() => items.reduce((sum, i) => sum + (i.price * i.quantity), 0), [items]);
+  const subtotal = useMemo(() => calculateCartTotal(items), [items]);
   const totalItems = useMemo(() => items.reduce((sum, i) => sum + i.quantity, 0), [items]);
 
   const value = useMemo(() => ({

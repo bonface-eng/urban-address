@@ -21,7 +21,7 @@ const businessStructuredData = {
   name: "Urban Auto Express",
   url: "https://urbanautoexpress.com/",
   sameAs: ["https://share.google/ZdWo21gYJtZTMMqSz"],
-  telephone: "+254789622622",
+  telephone: "0789622622",
   description:
     "Urban Auto Express is a car wash and automotive care business in Nakuru, Kenya, with auto accessories and customer lounge services.",
   address: {

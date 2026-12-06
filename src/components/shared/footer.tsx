@@ -92,9 +92,9 @@ export function Footer() {
                 <span>Main Highway, Naka Center<br />Nakuru, Kenya</span>
               </li>
               <li>
-                <a href="tel:+254789622622" className="inline-flex min-h-11 items-center gap-3 text-sm text-zinc-700 transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <a href="tel:0789622622" className="inline-flex min-h-11 items-center gap-3 text-sm text-zinc-700 transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                   <Phone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span>+254 789 622 622</span>
+                  <span>0789622622</span>
                 </a>
               </li>
               <li>

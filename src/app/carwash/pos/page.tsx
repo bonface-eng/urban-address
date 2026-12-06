@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { calculateCartTotal, calculatePercentageAmount, sumMoney } from '@/lib/money';
 import { getAuth } from '@/lib/db';
 import {
   Car,
@@ -473,7 +474,7 @@ export default function CarwashPOS() {
 
     setIsProcessing(true);
     setSaveError(null);
-    const totalValue = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const totalValue = calculateCartTotal(cart);
     const attendantName = attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned';
 
     const orderData: any = {
@@ -551,8 +552,8 @@ export default function CarwashPOS() {
     if (!firestore || !activeCashier || cart.length === 0) return;
     setIsProcessing(true);
     setSaveError(null);
-    const totalValue = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const totalCommission = cart.reduce((sum, item) => sum + (item.price * item.quantity * (item.commission || 30)) / 100, 0);
+    const totalValue = calculateCartTotal(cart);
+    const totalCommission = sumMoney(cart.map(item => calculatePercentageAmount(calculateCartTotal([item]), item.commission ?? 30)));
     const attendantName = attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned';
 
     const orderData: any = {
@@ -673,7 +674,7 @@ export default function CarwashPOS() {
     setIsProcessing(true);
     setSaveError(null);
     try {
-      const totalValue = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      const totalValue = calculateCartTotal(cart);
       const orderData: any = {
         type: 'CARWASH',
         status: 'PENDING',
@@ -699,7 +700,7 @@ export default function CarwashPOS() {
         carpetDimensions: jobType === 'CARPET' ? carpetDimensions : null,
         attendantId: attendantId || 'Unassigned',
         attendantName: attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned',
-        commission: cart.reduce((sum, item) => sum + (item.price * item.quantity * (item.commission || 30)) / 100, 0),
+        commission: sumMoney(cart.map(item => calculatePercentageAmount(calculateCartTotal([item]), item.commission ?? 30))),
         customerId: selectedCustomer?.uid || null,
       };
       const orderRef = editingOrderId ? doc(firestore, 'orders', editingOrderId) : doc(collection(firestore, 'orders'));
@@ -831,7 +832,7 @@ export default function CarwashPOS() {
     }
   };
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = calculateCartTotal(cart);
   const cartItemCount = cart.reduce((count, item) => count + item.quantity, 0);
 
   if (!isHydrated) {

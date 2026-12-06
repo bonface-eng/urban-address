@@ -10,8 +10,8 @@ const BRAND = {
   background: '#F5F6F8',
   website: 'https://urbanautoexpress.com',
   logo: 'https://urbanautoexpress.com/assets/logo.png',
-  phone: '+254789622622',
-  phoneDisplay: '0789 622 622',
+  phone: '0789622622',
+  phoneDisplay: '0789622622',
   address: 'Nakuru, Kenya',
 };
 

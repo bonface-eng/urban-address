@@ -4,6 +4,7 @@ import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { paymentReceiptEmail } from '@/lib/email/templates';
 import { sendTransactionalEmail } from '@/lib/resend';
 import { notifyTelegramSale } from '@/lib/telegram/notifications';
+import { calculateCartTotal, toMinorUnits } from '@/lib/money';
 
 export async function authenticatePaymentRequest(request: NextRequest) {
   const header = request.headers.get('authorization') || '';
@@ -32,7 +33,6 @@ export async function getOwnedPendingOrder(orderId: string, uid: string) {
   if (order.status === 'PAID' || order.paymentStatus === 'PAID') throw new Error('ORDER_ALREADY_PAID');
   if (order.paymentStatus !== 'AWAITING_PAYMENT') throw new Error('ORDER_NOT_PAYABLE');
   if (!Array.isArray(order.items) || order.items.length === 0) throw new Error('ORDER_ITEMS_REQUIRED');
-  let calculatedTotal = 0;
   const inventoryRows = await Promise.all(order.items.map(async (item: any) => {
     const productId = String(item?.productId || '');
     const quantity = Number(item?.quantity);
@@ -46,8 +46,8 @@ export async function getOwnedPendingOrder(orderId: string, uid: string) {
     if (!Number.isFinite(Number(product.stockLevel)) || Number(product.stockLevel) < quantity) throw new Error('INSUFFICIENT_STOCK: ' + String(product.name || item.name));
     return { price, quantity };
   }));
-  for (const row of inventoryRows) calculatedTotal += row.price * row.quantity;
-  if (!Number.isSafeInteger(calculatedTotal) || calculatedTotal < 1 || Number(order.total) !== calculatedTotal) {
+  const calculatedTotal = calculateCartTotal(inventoryRows);
+  if (!Number.isSafeInteger(toMinorUnits(calculatedTotal)) || calculatedTotal < 0.01 || toMinorUnits(Number(order.total)) !== toMinorUnits(calculatedTotal)) {
     throw new Error('ORDER_TOTAL_MISMATCH');
   }
   await ref.update({ paymentAmount: calculatedTotal, amountCurrency: 'KES' });

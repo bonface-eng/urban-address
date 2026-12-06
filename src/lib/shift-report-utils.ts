@@ -1,4 +1,6 @@
 import { Order } from './types';
+import { BUSINESS_CONTACT } from './config';
+import { sumMoney } from './money';
 
 export interface ShiftReportParams {
   type: 'X' | 'Z';
@@ -50,7 +52,7 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
 
   const branchName = settings?.branchName || 'NAKA CENTER BRANCH';
   const location = settings?.location || 'NAKURU, KENYA';
-  const tel = settings?.phone || '0789622622';
+  const tel = BUSINESS_CONTACT.PHONE;
   const reportDate = new Date();
 
   // Aggregate metrics from orders
@@ -64,10 +66,10 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
   const storeOrders = paidOrders.filter(o => o.type === 'STORE');
   const carwashOrders = paidOrders.filter(o => o.type === 'CARWASH');
 
-  const loungeTotal = loungeOrders.reduce((sum, o) => sum + (o.total || 0), 0);
-  const storeTotal = storeOrders.reduce((sum, o) => sum + (o.total || 0), 0);
-  const carwashTotal = carwashOrders.reduce((sum, o) => sum + (o.total || 0), 0);
-  const totalSales = paidOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+  const loungeTotal = sumMoney(loungeOrders.map(o => o.total || 0));
+  const storeTotal = sumMoney(storeOrders.map(o => o.total || 0));
+  const carwashTotal = sumMoney(carwashOrders.map(o => o.total || 0));
+  const totalSales = sumMoney(paidOrders.map(o => o.total || 0));
 
   // Payment method breakdowns. Cash drawer value is the sale total, not the
   // tendered notes; change given is deducted from tendered cash.
@@ -84,20 +86,20 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
     return normalizePaymentMethod(order.paymentMethod);
   };
   const cashOrders = paidOrders.filter(o => resolvePaymentMethod(o) === 'CASH');
-  const cashSalesTotal = cashOrders.reduce((sum, o) => sum + (o.total || 0), 0);
-  const cashTenderedTotal = cashOrders.reduce((sum, o) => {
+  const cashSalesTotal = sumMoney(cashOrders.map(o => o.total || 0));
+  const cashTenderedTotal = sumMoney(cashOrders.map(o => {
     const currentTendered = o.cashTendered == null ? NaN : Number(o.cashTendered);
     // Older checkout records stored the same value as cashReceived.
     const legacyTendered = (o as any).cashReceived == null ? NaN : Number((o as any).cashReceived);
     const tendered = Number.isFinite(currentTendered) ? currentTendered : legacyTendered;
-    return sum + (Number.isFinite(tendered) && tendered >= 0 ? tendered : (o.total || 0));
-  }, 0);
-  const cashChangeTotal = cashOrders.reduce((sum, o) => {
+    return Number.isFinite(tendered) && tendered >= 0 ? tendered : (o.total || 0);
+  }));
+  const cashChangeTotal = sumMoney(cashOrders.map(o => {
     const recordedChange = o.changeDue == null ? NaN : Number(o.changeDue);
-    if (Number.isFinite(recordedChange) && recordedChange >= 0) return sum + recordedChange;
+    if (Number.isFinite(recordedChange) && recordedChange >= 0) return recordedChange;
     const legacyChange = (o as any).change == null ? NaN : Number((o as any).change);
-    return sum + (Number.isFinite(legacyChange) && legacyChange >= 0 ? legacyChange : 0);
-  }, 0);
+    return Number.isFinite(legacyChange) && legacyChange >= 0 ? legacyChange : 0;
+  }));
   const paymentBreakdown: Record<string, { total: number; count: number }> = {};
   paidOrders.forEach(o => {
     const method = resolvePaymentMethod(o);
@@ -109,7 +111,7 @@ export function generateShiftReportTxt(params: ShiftReportParams): string {
   });
 
   // Held / pending bills totals
-  const heldTotal = heldBills.reduce((sum, b) => sum + (b.total || 0), 0);
+  const heldTotal = sumMoney(heldBills.map(b => b.total || 0));
 
   let out = "";
 

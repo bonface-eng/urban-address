@@ -1,4 +1,4 @@
-import { PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
+import { accountNumberForBusiness, BUSINESS_CONTACT, PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
 
 /**
  * generateReceiptTxt
@@ -30,11 +30,11 @@ export function generateReceiptTxt(data: any, settings?: any): string {
 
   // Single source of truth for payment details
   const paybill = settings?.paybill && settings.paybill !== '516600' ? settings.paybill : PAYMENT_CONFIG.PAYBILL;
-  const accountNo = settings?.accountNo && settings.accountNo !== '035' && settings.accountNo !== '449449' ? settings.accountNo : PAYMENT_CONFIG.ACCOUNT_NO;
+  const accountNo = accountNumberForBusiness(data.businessType || data.type);
 
   const branchName = data.branchName || settings?.branchName || 'NAKA CENTER BRANCH';
   const location = data.branchLocation || settings?.location || 'NAKURU, KENYA';
-  const tel = settings?.phone || '0789622622';
+  const tel = BUSINESS_CONTACT.PHONE;
   const dateObj = new Date(data.timestamp || Date.now());
   const orderId = data.displayId || data.id || `UAX-${Math.random().toString(36).substring(7).toUpperCase()}`;
 

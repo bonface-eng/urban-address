@@ -13,7 +13,7 @@ import { generateReceiptTxt } from '@/lib/receipt-utils';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useReceiptSettings } from '@/hooks/use-receipt-settings';
 import { useRouter } from 'next/navigation';
-import { PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
+import { accountNumberForBusiness, BUSINESS_CONTACT, PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
 import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
 import { collection, query, orderBy } from '@/lib/db';
 import { BusinessBranch } from '@/lib/types';
@@ -61,7 +61,7 @@ export function ReceiptPreview({ data, onClose, className, onPrint }: ReceiptPre
       ? `${matchedBranch.location.town}, ${matchedBranch.location.country}`
       : (settings?.location || 'NAKURU, KENYA')
   ).toUpperCase();
-  const resolvedPhone = matchedBranch?.phone || settings?.phone || '0789622622';
+  const resolvedPhone = BUSINESS_CONTACT.PHONE;
   const resolvedLegalEntity = (settings?.legalEntityName || SYSTEM_CONFIG.BUSINESS.LEGAL_NAME || 'URBAN AUTO EXPRESS LTD').toUpperCase();
 
   const isUnpaid = data?.status === 'PENDING' || !data?.status || data?.status === 'DRAFT';
@@ -153,7 +153,7 @@ export function ReceiptPreview({ data, onClose, className, onPrint }: ReceiptPre
 
   // Single source of truth for payment details
   const paybill = settings?.paybill && settings.paybill !== '516600' ? settings.paybill : PAYMENT_CONFIG.PAYBILL;
-  const accountNo = settings?.accountNo && settings.accountNo !== '035' && settings.accountNo !== '449449' ? settings.accountNo : PAYMENT_CONFIG.ACCOUNT_NO;
+  const accountNo = accountNumberForBusiness(data.businessType || data.type);
 
   // Header tag line
   let topTag = isUnpaid ? '-- QUOTATION - NOT A RECEIPT --' : '-- PAID RECEIPT --';

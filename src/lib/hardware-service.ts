@@ -1,7 +1,7 @@
 'use client';
 
 import { Firestore } from '@/lib/db';
-import { PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
+import { accountNumberForBusiness, BUSINESS_CONTACT, PAYMENT_CONFIG, SYSTEM_CONFIG } from '@/lib/config';
 // @ts-expect-error esc-pos-encoder does not ship TypeScript declaration files
 import EscPosEncoder from 'esc-pos-encoder';
 
@@ -84,7 +84,7 @@ export class HardwareService {
     }
 
     const paybill = settings?.paybill && settings.paybill !== '516600' ? settings.paybill : PAYMENT_CONFIG.PAYBILL;
-    const account = settings?.accountNo && settings.accountNo !== '035' && settings.accountNo !== '449449' ? settings.accountNo : PAYMENT_CONFIG.ACCOUNT_NO;
+    const account = accountNumberForBusiness(orderData.businessType || orderData.type);
     
     const dateObj = new Date(orderData.timestamp || Date.now());
 
@@ -120,7 +120,7 @@ export class HardwareService {
            .size('normal')
            .line(settings?.branchName || "NAKA CENTER BRANCH")
            .line(settings?.location || "NAKURU, KENYA")
-           .line(`TEL: ${settings?.phone || "0789622622"}`);
+           .line(`TEL: ${BUSINESS_CONTACT.PHONE}`);
     
     if (settings?.vatNumber) {
       encoder.line(`PIN: ${settings.vatNumber}`);

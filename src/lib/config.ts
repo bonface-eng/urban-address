@@ -3,8 +3,17 @@
  */
 export const PAYMENT_CONFIG = {
   PAYBILL: '222111',
-  ACCOUNT_NO: '038',
+  ACCOUNT_NO: '035',
+  LOUNGE_ACCOUNT_NO: '038',
 } as const;
+
+export const BUSINESS_CONTACT = {
+  PHONE: '0789622622',
+} as const;
+
+export function accountNumberForBusiness(type?: string): string {
+  return type === 'LOUNGE' ? PAYMENT_CONFIG.LOUNGE_ACCOUNT_NO : PAYMENT_CONFIG.ACCOUNT_NO;
+}
 
 export const SYSTEM_CONFIG = {
   BUSINESS: {

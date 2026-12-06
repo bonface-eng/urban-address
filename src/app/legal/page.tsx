@@ -31,7 +31,7 @@ export default function LegalCentrePage() {
           <h2 className="text-sm font-bold text-zinc-900">Legal and privacy enquiries</h2>
           <div className="mt-3 flex flex-col gap-3 text-sm text-zinc-600 sm:flex-row sm:gap-8">
             <a href="mailto:mail@urbanautoexpress.com" className="inline-flex items-center gap-2 hover:text-[#FF6A00]"><Mail className="h-4 w-4 text-[#FF6A00]" />mail@urbanautoexpress.com</a>
-            <a href="tel:+254789622622" className="inline-flex items-center gap-2 hover:text-[#FF6A00]"><Phone className="h-4 w-4 text-[#FF6A00]" />+254 789 622 622</a>
+            <a href="tel:0789622622" className="inline-flex items-center gap-2 hover:text-[#FF6A00]"><Phone className="h-4 w-4 text-[#FF6A00]" />0789622622</a>
           </div>
         </section>
       </main>

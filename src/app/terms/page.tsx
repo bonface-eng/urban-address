@@ -91,7 +91,7 @@ export default function TermsPage() {
                 </p>
              </div>
              <div className="mt-10 border-t border-zinc-100 pt-8 text-center text-xs text-zinc-500">
-               <p>Legal enquiries: <a className="font-semibold text-primary" href="mailto:mail@urbanautoexpress.com">mail@urbanautoexpress.com</a> · <a className="font-semibold text-primary" href="tel:+254789622622">+254 789 622 622</a></p>
+               <p>Legal enquiries: <a className="font-semibold text-primary" href="mailto:mail@urbanautoexpress.com">mail@urbanautoexpress.com</a> · <a className="font-semibold text-primary" href="tel:0789622622">0789622622</a></p>
                <p className="mt-3"><Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link> · <Link href="/terms" className="text-primary hover:underline">Terms of Service</Link></p>
              </div>
           </div>

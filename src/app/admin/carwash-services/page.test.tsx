@@ -25,14 +25,19 @@ describe('AdminCarWashServicesPage', () => {
   it('allows admin to view services, validate inputs, and create/deactivate services', async () => {
     mockUseProfile.mockReturnValue({ role: 'ADMIN', isSuperAdmin: true, loading: false });
 
+    let createdService = false;
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === '/api/admin/carwash-services' && (!init || !init.method || init.method === 'GET')) {
         return {
           ok: true,
-          json: async () => ({ services: CAR_WASH_SERVICES.slice(0, 3) }),
+          json: async () => ({ services: [...CAR_WASH_SERVICES.slice(0, 3), ...(createdService ? [{
+            id: 'wash-foam', name: 'Foam Wash', category: 'Wash', pricingType: 'fixed', price: 450,
+            currency: 'KES', isActive: true, sortOrder: 40,
+          }] : [])] }),
         };
       }
       if (url === '/api/admin/carwash-services' && init?.method === 'POST') {
+        createdService = true;
         return {
           ok: true,
           json: async () => ({
@@ -78,6 +83,9 @@ describe('AdminCarWashServicesPage', () => {
         '/api/admin/carwash-services',
         expect.objectContaining({ method: 'POST' })
       );
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Foam Wash')).toBeInTheDocument();
     });
 
     // Deactivate an existing service

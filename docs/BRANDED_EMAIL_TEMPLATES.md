@@ -11,7 +11,7 @@ They return `subject`, `html`, and `text` and are delivered through the existing
 
 ## Brand settings
 
-The shared layout uses the application logo at `https://urbanautoexpress.com/assets/logo.png`, Urban Auto Express orange (`#FF6A00`), charcoal text, a white email card and a light-grey footer. It includes the business phone `+254 789 622 622`, website and Nakuru, Kenya.
+The shared layout uses the application logo at `https://urbanautoexpress.com/assets/logo.png`, Urban Auto Express orange (`#FF6A00`), charcoal text, a white email card and a light-grey footer. It includes the business phone `0789622622`, website and Nakuru, Kenya.
 
 ## Social profile links
 
@@ -41,6 +41,6 @@ This preference applies to promotional email only. Verification, password-reset,
 
 ## Legal links and profile
 
-Email footers link to `/legal`, `/terms` and `/privacy`. The app's existing `/assets/logo.png` is used in email templates. The verified general contact address `mail@urbanautoexpress.com` and phone number `+254 789 622 622` are included. The Google Business Profile link is included from the app's existing structured business profile reference. Facebook, Instagram, TikTok and YouTube links remain environment-configured because official URLs were not verified.
+Email footers link to `/legal`, `/terms` and `/privacy`. The app's existing `/assets/logo.png` is used in email templates. The verified general contact address `mail@urbanautoexpress.com` and phone number `0789622622` are included. The Google Business Profile link is included from the app's existing structured business profile reference. Facebook, Instagram, TikTok and YouTube links remain environment-configured because official URLs were not verified.
 
 Never call the Resend transport from client components. Always send from server-side code and escape customer-provided content (the templates escape dynamic HTML fields).
