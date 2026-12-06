@@ -13,7 +13,6 @@ import {
   collection,
   doc,
   getDoc,
-  getSupabaseBrowserClient,
   GoogleAuthProvider,
   setDoc,
   signInWithPopup,
@@ -42,7 +41,7 @@ export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const firestore = useDb();
-  const { user, loading: authLoading } = useUser();
+  const { user, loading: authLoading, refreshAuth } = useUser();
   const { role, isSuperAdmin, profile, loading: profileLoading } = useProfile();
 
   const [email, setEmail] = useState('');
@@ -155,7 +154,6 @@ export default function LoginPage() {
 
       void notifyTelegramClientEvent(result.user, { type: 'SIGNIN', method: 'GOOGLE' });
       router.replace(getPostLoginDestination(profileData, result.user.email));
-      router.refresh();
     } catch (error: any) {
       if (error?.code !== 'auth/popup-closed-by-user') {
         void notifyTelegramFailedSignIn(email);
@@ -222,8 +220,7 @@ export default function LoginPage() {
         throw new Error(payload.error || 'Invalid email or password.');
       }
 
-      const supabase = getSupabaseBrowserClient();
-      await supabase.auth.getSession();
+      await refreshAuth();
 
       toast({
         title: 'Welcome back',
@@ -231,7 +228,6 @@ export default function LoginPage() {
       });
 
       router.replace(payload.redirectTo || '/');
-      router.refresh();
     } catch (error: any) {
       void notifyTelegramFailedSignIn(normalizedEmail);
       const message = error instanceof Error ? error.message : 'Invalid email or password.';

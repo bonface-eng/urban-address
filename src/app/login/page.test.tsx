@@ -1,20 +1,13 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LoginPage from './page';
-import { mockUseFirestore } from '@/test/setup';
-import { signInWithEmailAndPassword } from '@/lib/db';
+import { mockUseFirestore, mockUseUser } from '@/test/setup';
 import { Toaster } from '@/components/ui/toaster';
 
 const mockReplace = vi.fn();
-const mockPush = vi.fn();
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-    prefetch: vi.fn(),
-    back: vi.fn(),
-  }),
+  useRouter: () => ({ replace: mockReplace, push: vi.fn(), prefetch: vi.fn(), back: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/login',
   useParams: () => ({}),
   useSearchParams: () => new URLSearchParams(),
@@ -24,24 +17,32 @@ vi.mock('@/lib/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/db')>();
   return {
     ...actual,
-    signInWithEmailAndPassword: vi.fn(),
     GoogleAuthProvider: vi.fn(),
     signInWithPopup: vi.fn(),
     doc: vi.fn(() => ({ path: 'users/uid' })),
-    getDoc: vi.fn().mockResolvedValue({
-      exists: () => true,
-      data: () => ({ uid: 'test-uid', email: 'client@urban.co.ke', displayName: 'Client User', role: 'CLIENT' }),
-    }),
+    getDoc: vi.fn().mockResolvedValue({ exists: () => true, data: () => ({ role: 'CLIENT' }) }),
     setDoc: vi.fn().mockResolvedValue(undefined),
     addDoc: vi.fn().mockResolvedValue({ id: 'audit-1' }),
     collection: vi.fn(),
   };
 });
 
-describe('LoginPage Auth Logic', () => {
+describe('LoginPage auth flow', () => {
+  const fetchMock = vi.fn();
+  const refreshAuth = vi.fn(async () => ({ uid: 'client-1', email: 'client@urban.co.ke' }));
+
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseFirestore.mockReturnValue({} as any);
+    mockUseFirestore.mockReturnValue({});
+    mockUseUser.mockReturnValue({ user: null, loading: false, refreshAuth });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/signin') {
+        return { ok: true, json: async () => ({ ok: true, redirectTo: '/' }) };
+      }
+      return { ok: true, json: async () => ({ ok: true }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   it('renders login form components', () => {
@@ -51,31 +52,8 @@ describe('LoginPage Auth Logic', () => {
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
   });
 
-  it('completes customer login and redirects even when audit_logs write is denied for CLIENT role', async () => {
-    const { addDoc } = await import('@/lib/db');
-    vi.mocked(addDoc).mockRejectedValueOnce({ code: 'permission-denied' });
-    vi.mocked(signInWithEmailAndPassword).mockResolvedValueOnce({
-      user: {
-        uid: 'client-1',
-        email: 'client@urban.co.ke',
-        emailVerified: false,
-        reload: vi.fn().mockResolvedValue(undefined),
-        getIdToken: vi.fn().mockResolvedValue('id-token'),
-      },
-    } as any);
-
-    render(<LoginPage />);
-
-    fireEvent.change(screen.getByPlaceholderText(/Email address/i), { target: { value: 'client@urban.co.ke' } });
-    fireEvent.change(screen.getByPlaceholderText(/Password/i), { target: { value: 'Password123!' } });
-    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
-
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/');
-    });
-  });
-
   it.each([
+    ['CLIENT', 'client@urban.co.ke', '/'],
     ['CASHIER', 'cashier@urban.co.ke', '/dashboard'],
     ['MANAGER', 'manager@urban.co.ke', '/dashboard'],
     ['SUPERVISOR', 'supervisor@urban.co.ke', '/dashboard'],
@@ -84,49 +62,34 @@ describe('LoginPage Auth Logic', () => {
     ['KITCHEN', 'kitchen@urban.co.ke', '/kds'],
     ['ADMIN', 'gackstoneb@gmail.com', '/dashboard'],
     ['ADMIN', 'bonfacewana3072@gmail.com', '/dashboard'],
-  ])('redirects %s (%s) straight to %s after sign-in', async (role, email, expectedRoute) => {
-    const { getDoc } = await import('@/lib/db');
-    vi.mocked(getDoc).mockResolvedValueOnce({
-      exists: () => true,
-      data: () => ({ uid: `${role}-uid`, email, displayName: `${role} User`, role }),
-    } as any);
-    vi.mocked(signInWithEmailAndPassword).mockResolvedValueOnce({
-      user: {
-        uid: `${role}-uid`,
-        email,
-        reload: vi.fn().mockResolvedValue(undefined),
-        getIdToken: vi.fn().mockResolvedValue('id-token'),
-      },
-    } as any);
+  ])('posts credentials for %s (%s), synchronizes auth, and follows the server redirect', async (_role, email, expectedRoute) => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => String(input) === '/api/auth/signin'
+      ? { ok: true, json: async () => ({ ok: true, redirectTo: expectedRoute }) }
+      : { ok: true, json: async () => ({ ok: true }) });
 
     render(<LoginPage />);
-
     fireEvent.change(screen.getByPlaceholderText(/Email address/i), { target: { value: email } });
     fireEvent.change(screen.getByPlaceholderText(/Password/i), { target: { value: 'Password123!' } });
     fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
 
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith(expectedRoute);
-    });
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(expectedRoute));
+    expect(refreshAuth).toHaveBeenCalledOnce();
+    const [, request] = fetchMock.mock.calls.find(([input]) => String(input) === '/api/auth/signin')!;
+    expect(JSON.parse(request.body)).toMatchObject({ email, password: 'Password123!' });
   });
 
-  it('masks provider errors for security', async () => {
-    vi.mocked(signInWithEmailAndPassword).mockRejectedValueOnce({ code: 'auth/invalid-credential' });
+  it('shows a safe sign-in message for rejected credentials', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => String(input) === '/api/auth/signin'
+      ? { ok: false, json: async () => ({ error: 'Invalid email or password.' }) }
+      : { ok: true, json: async () => ({ ok: true }) });
 
-    render(
-      <>
-        <LoginPage />
-        <Toaster />
-      </>
-    );
-
+    render(<><LoginPage /><Toaster /></>);
     fireEvent.change(screen.getByPlaceholderText(/Email address/i), { target: { value: 'test@user.com' } });
     fireEvent.change(screen.getByPlaceholderText(/Password/i), { target: { value: 'wrongpass' } });
     fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/Invalid email or password/i)).toBeInTheDocument();
-      expect(screen.queryByText(/auth\/invalid-credential/i)).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Invalid email or password/i));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(refreshAuth).not.toHaveBeenCalled();
   });
 });

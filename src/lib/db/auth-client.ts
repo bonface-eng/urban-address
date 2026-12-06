@@ -174,15 +174,6 @@ export function onAuthStateChanged(
 
   let active = true;
 
-  client.auth.getSession().then(({ data }) => {
-    if (!active) return;
-    const adapted = adaptSupabaseUser(data?.session?.user, data?.session, client);
-    currentCachedUser = adapted;
-    callback(adapted);
-  }).catch(() => {
-    if (active) callback(null);
-  });
-
   const { data: subscription } = client.auth.onAuthStateChange((_event, session) => {
     if (!active) return;
     const adapted = adaptSupabaseUser(session?.user, session, client);
@@ -194,6 +185,18 @@ export function onAuthStateChanged(
     active = false;
     subscription?.subscription?.unsubscribe();
   };
+}
+
+/** Synchronize the cached compatibility user after server-assisted sign-in. */
+export async function syncAuthState(auth: any): Promise<User | null> {
+  const client: SupabaseClient = auth && typeof auth.auth?.getSession === 'function'
+    ? auth
+    : getSupabaseBrowserClient();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  const adapted = adaptSupabaseUser(data?.session?.user, data?.session, client);
+  currentCachedUser = adapted;
+  return adapted;
 }
 
 export async function signInWithEmailAndPassword(

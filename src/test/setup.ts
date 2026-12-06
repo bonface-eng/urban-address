@@ -10,7 +10,11 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'unit-test-only-anon-token';
 export const mockUseFirestore = vi.fn((): any => ({}));
 export const mockUseCollection = vi.fn((): { data: any[] | null; loading: boolean; error?: any } => ({ data: [], loading: false, error: null }));
 export const mockUseDoc = vi.fn((): { data: any; loading: boolean; error?: any } => ({ data: null, loading: false, error: null }));
-export const mockUseUser = vi.fn((): { user: any; loading: boolean } => ({ user: { uid: 'test-uid', email: 'test@urban.co.ke' }, loading: false }));
+export const mockUseUser = vi.fn((): { user: any; loading: boolean; refreshAuth?: () => Promise<any> } => ({
+  user: { uid: 'test-uid', email: 'test@urban.co.ke' },
+  loading: false,
+  refreshAuth: vi.fn(async () => ({ uid: 'test-uid', email: 'test@urban.co.ke' })),
+}));
 export const mockUseAuth = vi.fn((): any => ({}));
 export const mockUseMemoSupabase = vi.fn((factory: any) => factory());
 export const mockUseSupabase = vi.fn((): any => ({ db: {}, auth: {} }));
