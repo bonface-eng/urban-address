@@ -12,7 +12,6 @@ import { useProfile } from '@/hooks/use-profile';
 import { toast } from '@/hooks/use-toast';
 import { TerminalLock } from '@/components/pos/terminal-lock';
 import { BusinessUnit } from '@/lib/types';
-import { VersionUpdateBriefing } from '@/components/shared/version-update';
 import {
   clearObsoleteTerminalStorage,
   getRoleBaselinePaths,
@@ -280,7 +279,6 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         {showSnow && <Snowfall style={{ position: 'fixed', width: '100vw', height: '100vh', zIndex: 10000, pointerEvents: 'none' }} />}
         {showCelebration && <Snowfall color="#FFD700" snowflakeCount={150} style={{ position: 'fixed', width: '100vw', height: '100vh', zIndex: 10000, pointerEvents: 'none' }} />}
         {children}
-        {!isAuthRoute && <VersionUpdateBriefing />}
       </div>
     );
   }

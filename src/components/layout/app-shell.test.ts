@@ -33,4 +33,9 @@ describe('terminal lock navigation isolation', () => {
     expect(source).toContain('Retry verification');
     expect(source).toContain('(authLoading || profileLoading || !user)');
   });
+
+  it('does not mount or import automatic release briefing dialogs', () => {
+    expect(source).not.toContain('VersionUpdateBriefing');
+    expect(source).not.toContain('components/shared/version-update');
+  });
 });

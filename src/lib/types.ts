@@ -62,7 +62,6 @@ export interface UserProfile {
   loyaltyReconciledAt?: number;
   loyaltyReconciliationId?: string;
   masterKey?: string;
-  seenVersions?: string[]; // Tracking which briefings the user has acknowledged
 }
 
 export interface POSTerminal {
