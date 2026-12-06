@@ -32,6 +32,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const previousStaffPath = useRef<string | null>(null);
+  const [verificationTimedOut, setVerificationTimedOut] = useState(false);
 
   // Check if we are in "Preview Mode" (rendered inside the mobile mockup)
   const isPreviewMode = searchParams?.get('uax_preview') === 'true';
@@ -84,6 +85,14 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     setSidebarCollapsed(storedCollapsed === 'true');
     setMounted(true);
   }, []);
+
+  // Keep protected content hidden while identity is unresolved, but give the
+  // user a recovery action if session/profile verification never completes.
+  useEffect(() => {
+    if (isPreviewMode || !isProtectedStaffRoute || (!authLoading && !profileLoading)) return;
+    const timeout = window.setTimeout(() => setVerificationTimedOut(true), 15_000);
+    return () => window.clearTimeout(timeout);
+  }, [isPreviewMode, isProtectedStaffRoute, authLoading, profileLoading]);
 
   // Keep a server-verified heartbeat for the Telegram active-account roster.
   // The monitor reports only accounts seen within the last four minutes.
@@ -234,9 +243,19 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   if (!isPreviewMode && isProtectedStaffRoute && (authLoading || profileLoading || !user)) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center px-6">
-        <div className="text-center space-y-3" role="status" aria-live="polite">
-          <div className="mx-auto h-8 w-8 rounded-full border-2 border-zinc-200 border-t-primary animate-spin" />
-          <p className="text-xs font-bold uppercase tracking-widest text-zinc-500">Verifying your account…</p>
+        <div className="text-center space-y-3" role={verificationTimedOut ? 'alert' : 'status'} aria-live="polite">
+          {!verificationTimedOut && <div className="mx-auto h-8 w-8 rounded-full border-2 border-zinc-200 border-t-primary animate-spin" />}
+          <p className="text-xs font-bold uppercase tracking-widest text-zinc-500">
+            {verificationTimedOut ? 'Account verification is taking longer than expected.' : 'Verifying your account…'}
+          </p>
+          {verificationTimedOut && (
+            <div className="space-y-3">
+              <p className="text-sm text-zinc-500">Your staff area stays protected while the session is checked. Check your connection, then retry.</p>
+              <button type="button" onClick={() => window.location.reload()} className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white">
+                Retry verification
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

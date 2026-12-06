@@ -43,6 +43,7 @@ import { notifyCommittedSale } from '@/lib/telegram/client-notifications';
 import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
 import { CustomerLookup } from '@/components/pos/customer-lookup';
+import { canStartCarwashCheckout } from '@/lib/pos/carwash-checkout';
 import {
   Select,
   SelectContent,
@@ -1568,7 +1569,13 @@ export default function CarwashPOS() {
                 <Button
                   type="button"
                   onClick={() => setCheckoutStep('PAYMENT')}
-                  disabled={cart.length === 0 || !plateNumber.trim() || isProcessing || !activeCashier}
+                  disabled={!canStartCarwashCheckout({
+                    jobType,
+                    plateNumber,
+                    cartCount: cart.length,
+                    isProcessing,
+                    hasCashier: Boolean(activeCashier),
+                  })}
                   className="min-h-[48px] h-12 bg-zinc-900 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg gap-2"
                 >
                   <CreditCard className="w-4 h-4 text-primary" /> Checkout

@@ -224,4 +224,22 @@ describe('CarwashPOS end-to-end flow', () => {
     expect(heldCall![1].total).toBe(500); // 300 recalled + 200 added
     expect(heldCall![1].plateNumber).toBe('KDB 999Z');
   }, 15000);
+
+  it('allows a carpet service to reach payment without a vehicle plate', async () => {
+    mockUseCollection.mockReturnValue({
+      data: [{ id: 'carpet-clean', name: 'Carpet Cleaning', category: 'Carpets and Rugs', unit: 'CARWASH', price: 800, stockLevel: null }],
+      loading: false,
+      error: null,
+    });
+
+    render(<CarwashPOS />);
+    await waitFor(() => expect(screen.getByText('Exterior Wash')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('tab', { name: /Carpet/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Carpet Cleaning/i }));
+
+    const checkout = screen.getByRole('button', { name: /Checkout/i });
+    await waitFor(() => expect(checkout).toBeEnabled());
+    fireEvent.click(checkout);
+    expect(screen.getByTestId('payment-view')).toBeInTheDocument();
+  }, 15000);
 });

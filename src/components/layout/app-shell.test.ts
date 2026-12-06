@@ -27,4 +27,10 @@ describe('terminal lock navigation isolation', () => {
   it('does not render the terminal gate only around the page content', () => {
     expect(source).not.toContain('<TerminalLock unit={getUnitContext()}>{children}</TerminalLock>');
   });
+
+  it('keeps the staff shell gated and exposes a retry if account verification stalls', () => {
+    expect(source).toContain('setTimeout(() => setVerificationTimedOut(true), 15_000)');
+    expect(source).toContain('Retry verification');
+    expect(source).toContain('(authLoading || profileLoading || !user)');
+  });
 });
