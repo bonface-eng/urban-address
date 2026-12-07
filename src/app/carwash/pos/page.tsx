@@ -56,12 +56,18 @@ import {
   CAR_WASH_SERVICES,
   CarWashCategory,
   CarWashService,
+  CarWashServiceType,
   CarWashServiceTier,
   VehicleSize,
   formatKes,
   formatServicePrice,
   resolveServicePriceForVehicleSize,
 } from '@/data/carWashServices';
+import {
+  canSwitchCarwashMode,
+  filterCarwashServicesByType,
+  resolveCarwashServiceType,
+} from '@/lib/carwash-service-type';
 
 function VehicleMakeLogo({ make, size = 'sm' }: { make?: string; size?: 'sm' | 'lg' }) {
   const [hasError, setHasError] = useState(false);
@@ -307,25 +313,62 @@ export default function CarwashPOS() {
 
   const filteredVehicleServices = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
-    return [...catalogServices]
+    return [...filterCarwashServicesByType(catalogServices, 'vehicle')]
       .filter((s) => s.isActive !== false)
       .filter((s) => selectedCategory === 'All' || s.category === selectedCategory)
       .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower))
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name));
   }, [catalogServices, selectedCategory, searchTerm]);
 
+  const vehicleInventoryServices = useMemo(() => {
+    const queryLower = searchTerm.trim().toLowerCase();
+    return filterCarwashServicesByType((inventoryServices || []).filter((s) => s.archived !== true), 'vehicle')
+      .filter((s) => selectedCategory === 'All' || s.category === selectedCategory)
+      .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower));
+  }, [inventoryServices, searchTerm, selectedCategory]);
+
+  const carpetCatalogServices = useMemo(() => {
+    const queryLower = searchTerm.trim().toLowerCase();
+    return filterCarwashServicesByType(catalogServices, 'carpet')
+      .filter((s) => s.isActive !== false)
+      .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower));
+  }, [catalogServices, searchTerm]);
+
   const filteredCarpetServices = useMemo(() => {
     if (!inventoryServices) return [];
     const queryLower = searchTerm.trim().toLowerCase();
-    return inventoryServices.filter(
+    return filterCarwashServicesByType(inventoryServices.filter((s) => s.archived !== true), 'carpet').filter(
       (s) =>
-        s.archived !== true &&
-        s.category === 'Carpets and Rugs' &&
-        (!queryLower || s.name.toLowerCase().includes(queryLower))
+        !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower)
     );
   }, [inventoryServices, searchTerm]);
 
+  const carpetServicesExist =
+    filterCarwashServicesByType(catalogServices, 'carpet').some((s) => s.isActive !== false) ||
+    (inventoryServices || []).some((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'carpet');
+
+  const changeJobType = (nextMode: 'VEHICLE' | 'CARPET') => {
+    const currentType: CarWashServiceType = jobType === 'VEHICLE' ? 'vehicle' : 'carpet';
+    const nextType: CarWashServiceType = nextMode === 'VEHICLE' ? 'vehicle' : 'carpet';
+    if (!canSwitchCarwashMode(currentType, nextType, cart.map((item) => item.serviceType))) {
+      toast({ title: 'Cart has items', description: 'Finish, hold, or clear this bill before switching service modes.' });
+      return;
+    }
+    setJobType(nextMode);
+    setSelectedCategory('All');
+    setPlateNumber('');
+    setVehicleMake('');
+    setVehicleModel('');
+    setVehicleColor('#FFFFFF');
+    setCarpetDimensions('');
+  };
+
   const addLineItemToCart = (item: CartLineItem) => {
+    const activeType: CarWashServiceType = jobType === 'VEHICLE' ? 'vehicle' : 'carpet';
+    if (resolveCarwashServiceType(item.serviceType) !== activeType) {
+      toast({ variant: 'destructive', title: 'Wrong service mode', description: 'Switch to the matching mode before adding this service.' });
+      return;
+    }
     const key = getLineKey(item);
     setCart((prev) => {
       const existingIndex = prev.findIndex((i) => getLineKey(i) === key);
@@ -340,13 +383,15 @@ export default function CarwashPOS() {
     setSaveError(null);
   };
 
-  const handleSelectVehicleService = (service: CarWashService) => {
+  const handleSelectCatalogService = (service: CarWashService, serviceType: CarWashServiceType) => {
     if (service.pricingType === 'range' || service.pricingType === 'tiers') {
-      setPickerService(service);
+      setPickerService({ ...service, serviceType });
       return;
     }
 
-    const resolvedPrice = resolveServicePriceForVehicleSize(service, vehicleSize);
+    const resolvedPrice = serviceType === 'vehicle'
+      ? resolveServicePriceForVehicleSize(service, vehicleSize)
+      : service.price;
     if (!resolvedPrice || resolvedPrice <= 0) {
       toast({
         variant: 'destructive',
@@ -356,12 +401,13 @@ export default function CarwashPOS() {
       return;
     }
 
-    const sizeTag =
+    const sizeTag = serviceType === 'vehicle' && (
       service.vehicleSizePricing && vehicleSize === 'SUV' && !service.name.includes('(SUV)')
         ? 'SUV'
         : service.vehicleSizePricing && vehicleSize === 'STANDARD'
           ? 'Standard'
-          : undefined;
+          : undefined
+    );
 
     addLineItemToCart({
       productId: service.id,
@@ -369,6 +415,7 @@ export default function CarwashPOS() {
       price: resolvedPrice,
       quantity: 1,
       category: service.category,
+      serviceType,
       status: 'DRAFT',
       commission: service.commission ?? 30,
       ...(sizeTag ? { notes: `Vehicle size: ${sizeTag}` } : {}),
@@ -382,6 +429,7 @@ export default function CarwashPOS() {
       price: chosenPrice,
       quantity: 1,
       category: service.category,
+      serviceType: resolveCarwashServiceType(service.serviceType),
       status: 'DRAFT',
       commission: service.commission ?? 30,
       notes: `Custom range price (${formatKes(chosenPrice)})`,
@@ -395,13 +443,14 @@ export default function CarwashPOS() {
       price: tier.price,
       quantity: 1,
       category: service.category,
+      serviceType: resolveCarwashServiceType(service.serviceType),
       status: 'DRAFT',
       commission: service.commission ?? 30,
       notes: `Tier: ${tier.label}`,
     });
   };
 
-  const addCarpetProductToCart = (product: Product) => {
+  const addInventoryServiceToCart = (product: Product) => {
     if (product.price === null || product.price === undefined || product.price <= 0) {
       toast({
         variant: 'destructive',
@@ -416,15 +465,17 @@ export default function CarwashPOS() {
       price: product.price,
       quantity: 1,
       category: product.category,
+      serviceType: resolveCarwashServiceType(product.serviceType),
       status: 'DRAFT',
       commission: product.commission || 30,
     });
   };
 
   useBarcodeScanner((barcode) => {
-    const product = inventoryServices?.find((s) => s.barcode === barcode);
+    const activeType: CarWashServiceType = jobType === 'VEHICLE' ? 'vehicle' : 'carpet';
+    const product = inventoryServices?.find((s) => s.barcode === barcode && resolveCarwashServiceType(s.serviceType) === activeType);
     if (product) {
-      addCarpetProductToCart(product);
+      addInventoryServiceToCart(product);
       toast({ title: 'Item Added', description: product.name });
     }
   });
@@ -463,6 +514,7 @@ export default function CarwashPOS() {
   const sanitizeItemsForSave = (items: CartLineItem[]): OrderItem[] =>
     items.map(({ lineKey: _omit, ...rest }) => ({
       ...rest,
+      serviceType: resolveCarwashServiceType(rest.serviceType),
       status: 'COMMITTED' as const,
     }));
 
@@ -768,7 +820,7 @@ export default function CarwashPOS() {
   };
 
   const loadPendingOrder = (order: Order) => {
-    setCart((order.items || []).map((i) => ({ ...i, status: 'COMMITTED' as const })));
+    setCart((order.items || []).map((i) => ({ ...i, serviceType: resolveCarwashServiceType(i.serviceType), status: 'COMMITTED' as const })));
     if (order.jobType) setJobType(order.jobType);
     setPlateNumber(order.plateNumber || '');
     setVehicleMake(order.vehicleMake || '');
@@ -885,7 +937,7 @@ export default function CarwashPOS() {
                   role="tab"
                   aria-selected={jobType === 'VEHICLE'}
                   variant={jobType === 'VEHICLE' ? 'default' : 'ghost'}
-                  onClick={() => setJobType('VEHICLE')}
+                  onClick={() => changeJobType('VEHICLE')}
                   className={cn(
                     'min-h-[40px] px-4 rounded-lg font-bold uppercase text-xs tracking-wide',
                     jobType === 'VEHICLE' ? 'bg-zinc-900 text-white shadow-sm' : 'text-zinc-600'
@@ -898,7 +950,7 @@ export default function CarwashPOS() {
                   role="tab"
                   aria-selected={jobType === 'CARPET'}
                   variant={jobType === 'CARPET' ? 'default' : 'ghost'}
-                  onClick={() => setJobType('CARPET')}
+                  onClick={() => changeJobType('CARPET')}
                   className={cn(
                     'min-h-[40px] px-4 rounded-lg font-bold uppercase text-xs tracking-wide',
                     jobType === 'CARPET' ? 'bg-zinc-900 text-white shadow-sm' : 'text-zinc-600'
@@ -1151,10 +1203,14 @@ export default function CarwashPOS() {
                   selectedCategory === 'All' ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
                 )}
               >
-                All ({catalogServices.length})
+                All ({
+                  filterCarwashServicesByType(catalogServices.filter((s) => s.isActive !== false), 'vehicle').length +
+                  (inventoryServices || []).filter((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'vehicle').length
+                })
               </button>
               {CAR_WASH_CATEGORIES.map((category) => {
-                const count = catalogServices.filter((s) => s.category === category).length;
+                const count = filterCarwashServicesByType(catalogServices.filter((s) => s.isActive !== false), 'vehicle').filter((s) => s.category === category).length +
+                  (inventoryServices || []).filter((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'vehicle' && s.category === category).length;
                 if (count === 0) return null;
                 const active = selectedCategory === category;
                 return (
@@ -1191,7 +1247,7 @@ export default function CarwashPOS() {
                   Retry
                 </Button>
               </div>
-            ) : filteredVehicleServices.length === 0 ? (
+            ) : filteredVehicleServices.length === 0 && vehicleInventoryServices.length === 0 ? (
               <div className="py-12 rounded-xl border border-dashed border-zinc-200 bg-white text-center text-xs font-semibold text-zinc-400">
                 No active car wash services match your filter.
               </div>
@@ -1207,7 +1263,7 @@ export default function CarwashPOS() {
                     <button
                       key={service.id}
                       type="button"
-                      onClick={() => handleSelectVehicleService(service)}
+                      onClick={() => handleSelectCatalogService(service, 'vehicle')}
                       className="flex min-h-[76px] min-w-0 items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-white p-4 text-left shadow-sm transition-all hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.99]"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
@@ -1244,25 +1300,40 @@ export default function CarwashPOS() {
                     </button>
                   );
                 })}
+                {vehicleInventoryServices.map((service) => (
+                  <POSProductCard key={`inventory-${service.id}`} product={service} onAdd={() => addInventoryServiceToCart(service)} />
+                ))}
               </div>
             )
-          ) : carpetLoading || inventoryServices === null ? (
+          ) : (carpetLoading || (catalogLoading && inventoryServices === null)) ? (
             <div role="status" aria-live="polite" className="flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-200 bg-white text-center">
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-primary" />
               <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Loading carpet services…</span>
             </div>
-          ) : carpetError ? (
+          ) : carpetError && carpetCatalogServices.length === 0 ? (
             <div role="alert" className="rounded-xl border border-red-100 bg-red-50 p-4 text-center text-xs font-semibold text-red-700">
               Could not load carpet services. Check the connection and reload this page.
             </div>
-          ) : filteredCarpetServices.length === 0 ? (
+          ) : filteredCarpetServices.length === 0 && carpetCatalogServices.length === 0 ? (
             <div className="py-12 rounded-xl border border-dashed border-zinc-200 bg-white text-center text-xs font-semibold text-zinc-400">
-              No carpet services are configured in Inventory yet.
+              {carpetServicesExist ? 'No carpet services match your search.' : 'No carpet services are configured in Inventory yet.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2">
+              {carpetError && <div role="alert" className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs font-semibold text-amber-700">Some Inventory services could not be loaded.</div>}
+              {carpetCatalogServices.map((service) => (
+                <button
+                  key={`catalog-${service.id}`}
+                  type="button"
+                  onClick={() => handleSelectCatalogService(service, 'carpet')}
+                  className="flex min-h-[76px] items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-white p-4 text-left shadow-sm hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="min-w-0"><span className="block truncate text-sm font-black text-zinc-900">{service.name}</span><span className="text-[10px] font-bold uppercase text-zinc-400">{service.category}</span></span>
+                  <span className="shrink-0 font-headline text-sm font-black text-primary">{service.pricingType === 'fixed' ? formatKes(service.price ?? 0) : formatServicePrice(service)}</span>
+                </button>
+              ))}
               {filteredCarpetServices.map((s) => (
-                <POSProductCard key={s.id} product={s} onAdd={() => addCarpetProductToCart(s)} />
+                <POSProductCard key={`inventory-${s.id}`} product={s} onAdd={() => addInventoryServiceToCart(s)} />
               ))}
             </div>
           )}

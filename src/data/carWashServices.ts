@@ -10,6 +10,7 @@ export type CarWashCategory =
   | 'Maintenance';
 
 export type CarWashPricingType = 'fixed' | 'range' | 'tiers';
+export type CarWashServiceType = 'vehicle' | 'carpet';
 
 export type VehicleSize = 'STANDARD' | 'SUV';
 
@@ -26,6 +27,8 @@ export interface VehicleSizePricing {
 export interface CarWashService {
   id: string;
   name: string;
+  /** Optional only for legacy/fallback rows; missing values resolve to vehicle. */
+  serviceType?: CarWashServiceType;
   category: CarWashCategory;
   pricingType: CarWashPricingType;
   currency: 'KES';

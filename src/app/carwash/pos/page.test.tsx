@@ -127,6 +127,10 @@ describe('CarwashPOS end-to-end flow', () => {
     // 1. Add fixed service: Exterior Wash (KES 200)
     fireEvent.click(screen.getByRole('button', { name: /Exterior Wash/i }));
 
+    fireEvent.click(screen.getByRole('tab', { name: /Carpet/i }));
+    expect(screen.getByRole('tab', { name: /Vehicle/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Carpet/i })).toHaveAttribute('aria-selected', 'false');
+
     // 2. Switch to SUV and add Normal Wash (KES 400)
     fireEvent.click(screen.getByRole('button', { name: /^SUV$/i }));
     const normalWashBtn = screen
@@ -194,12 +198,12 @@ describe('CarwashPOS end-to-end flow', () => {
     });
 
     // Suppose Normal Wash catalog price was later changed to 500
-    (global.fetch as any).mockResolvedValueOnce({
+    vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         services: CAR_WASH_SERVICES.map((s) => (s.id === 'wash-normal' ? { ...s, price: 500 } : s)),
       }),
-    });
+    } as Response);
 
     render(<CarwashPOS />);
     await waitFor(() => expect(screen.getByText('Exterior Wash')).toBeInTheDocument());
@@ -223,11 +227,12 @@ describe('CarwashPOS end-to-end flow', () => {
     expect(heldCall).toBeTruthy();
     expect(heldCall![1].total).toBe(500); // 300 recalled + 200 added
     expect(heldCall![1].plateNumber).toBe('KDB 999Z');
+    expect(heldCall![1].items[0].serviceType).toBe('vehicle');
   }, 15000);
 
   it('allows a carpet service to reach payment without a vehicle plate', async () => {
     mockUseCollection.mockReturnValue({
-      data: [{ id: 'carpet-clean', name: 'Carpet Cleaning', category: 'Carpets and Rugs', unit: 'CARWASH', price: 800, stockLevel: null }],
+      data: [{ id: 'carpet-clean', name: 'Carpet Cleaning', category: 'Carpets and Rugs', unit: 'CARWASH', serviceType: 'carpet', price: 800, stockLevel: null }],
       loading: false,
       error: null,
     });
@@ -241,6 +246,41 @@ describe('CarwashPOS end-to-end flow', () => {
     await waitFor(() => expect(checkout).toBeEnabled());
     fireEvent.click(checkout);
     expect(screen.getByTestId('payment-view')).toBeInTheDocument();
+  }, 15000);
+
+  it('lists catalog carpet services only in Carpet mode and saves the line type', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        services: [
+          ...CAR_WASH_SERVICES,
+          {
+            id: 'carpet-catalog-test',
+            name: 'Carpet Shampoo Test',
+            category: 'Carpets and Rugs',
+            serviceType: 'carpet',
+            pricingType: 'fixed',
+            price: 800,
+            currency: 'KES',
+            isActive: true,
+            sortOrder: 999,
+          },
+        ],
+      }),
+    } as Response);
+    render(<CarwashPOS />);
+    await waitFor(() => expect(screen.getByText('Normal Wash')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Carpet Shampoo Test/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Carpet/i }));
+    const carpetService = await screen.findByRole('button', { name: /Carpet Shampoo Test/i });
+    fireEvent.click(carpetService);
+    fireEvent.click(screen.getByRole('button', { name: /Checkout/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Complete Cash Sale/i }));
+
+    await waitFor(() => expect(mockBatchCommit).toHaveBeenCalledOnce());
+    const savedOrder = mockBatchSet.mock.calls.find((call) => call[1]?.type === 'CARWASH' && call[1]?.status === 'PAID')?.[1];
+    expect(savedOrder.items[0]).toMatchObject({ name: 'Carpet Shampoo Test', serviceType: 'carpet' });
   }, 15000);
 
   it('explains the vehicle plate requirement and enables checkout after an actual plate is entered', async () => {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { CAR_WASH_CATEGORIES, CAR_WASH_SERVICES } from '@/data/carWashServices';
 import { mapRowToCarWashService } from '@/lib/carwash-services';
+import { resolveCarwashServiceType } from '@/lib/carwash-service-type';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
@@ -19,7 +20,7 @@ export async function GET() {
     if (error) {
       return NextResponse.json(
         {
-          services: CAR_WASH_SERVICES.filter((s) => s.isActive),
+          services: CAR_WASH_SERVICES.filter((s) => s.isActive).map((s) => ({ ...s, serviceType: resolveCarwashServiceType(s.serviceType) })),
           categories: CAR_WASH_CATEGORIES,
           source: 'fallback',
         },
@@ -30,7 +31,7 @@ export async function GET() {
     const rows = Array.isArray(data) ? data : [];
     const services = rows.length > 0
       ? rows.map(mapRowToCarWashService)
-      : CAR_WASH_SERVICES.filter((s) => s.isActive);
+      : CAR_WASH_SERVICES.filter((s) => s.isActive).map((s) => ({ ...s, serviceType: resolveCarwashServiceType(s.serviceType) }));
 
     return NextResponse.json(
       {
@@ -43,7 +44,7 @@ export async function GET() {
   } catch {
     return NextResponse.json(
       {
-        services: CAR_WASH_SERVICES.filter((s) => s.isActive),
+        services: CAR_WASH_SERVICES.filter((s) => s.isActive).map((s) => ({ ...s, serviceType: resolveCarwashServiceType(s.serviceType) })),
         categories: CAR_WASH_CATEGORIES,
         source: 'fallback',
       },
