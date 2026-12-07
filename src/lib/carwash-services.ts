@@ -6,10 +6,12 @@ import {
   CarWashServiceTier,
   VehicleSizePricing,
 } from '@/data/carWashServices';
+import { isCarwashServiceType, resolveCarwashServiceType, type CarwashServiceType } from '@/lib/carwash-service-type';
 
 export interface CarWashServiceInput {
   id?: string;
   name: string;
+  serviceType?: CarwashServiceType | string;
   category: CarWashCategory;
   pricingType: CarWashPricingType;
   price?: number | null;
@@ -48,6 +50,10 @@ export function validateCarWashServiceInput(input: CarWashServiceInput): Validat
 
   if (!CAR_WASH_CATEGORIES.includes(input.category)) {
     errors.push('Valid category is required.');
+  }
+
+  if (input.serviceType !== undefined && !isCarwashServiceType(input.serviceType)) {
+    errors.push('Service type must be vehicle or carpet.');
   }
 
   if (!['fixed', 'range', 'tiers'].includes(input.pricingType)) {
@@ -147,6 +153,7 @@ export function validateCarWashServiceInput(input: CarWashServiceInput): Validat
     normalized: {
       ...(input.id ? { id: input.id.trim() } : {}),
       name,
+      serviceType: resolveCarwashServiceType(input.serviceType),
       category: input.category,
       pricingType: input.pricingType,
       currency: 'KES',
@@ -172,6 +179,7 @@ export function mapRowToCarWashService(row: Record<string, any>): CarWashService
   return {
     id: String(row.id),
     name: String(row.name),
+    serviceType: resolveCarwashServiceType(row.service_type ?? row.serviceType),
     category: row.category as CarWashCategory,
     pricingType,
     currency: 'KES',
@@ -191,6 +199,7 @@ export function mapCarWashServiceToRow(service: Omit<CarWashService, 'id'> & { i
   return {
     id: service.id,
     name: service.name,
+    service_type: resolveCarwashServiceType(service.serviceType),
     category: service.category,
     pricing_type: service.pricingType,
     price: service.pricingType === 'fixed' ? (service.price ?? null) : null,

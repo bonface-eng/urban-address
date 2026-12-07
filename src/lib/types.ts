@@ -118,6 +118,7 @@ export interface Product {
   minStock: number;
   barcode?: string;
   unit: BusinessUnit;
+  serviceType?: 'vehicle' | 'carpet';
   image?: string;
   image_url?: string;
   image_asset_key?: string;
@@ -145,6 +146,7 @@ export interface OrderItem {
   price: number;
   quantity: number;
   category: string;
+  serviceType?: 'vehicle' | 'carpet';
   notes?: string;
   status: 'DRAFT' | 'COMMITTED';
   commission?: number;

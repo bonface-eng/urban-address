@@ -63,6 +63,17 @@ describe('carwash services single source of truth', () => {
     ).toBe(true);
   });
 
+  it('defaults missing service types to vehicle and rejects unknown values', () => {
+    expect(validateCarWashServiceInput({ name: 'Basic Wash', category: 'Wash', pricingType: 'fixed', price: 300 }).normalized?.serviceType)
+      .toBe('vehicle');
+    expect(validateCarWashServiceInput({
+      name: 'Invalid type', category: 'Wash', pricingType: 'fixed', price: 300, serviceType: 'home',
+    }).valid).toBe(false);
+    expect(validateCarWashServiceInput({
+      name: 'Carpet Wash', category: 'Carpets and Rugs', pricingType: 'fixed', price: 300, serviceType: 'carpet',
+    }).valid).toBe(true);
+  });
+
   it('seed script runs twice idempotently without creating duplicates', async () => {
     const store = new Map<string, any>();
     const mockSupabase = {

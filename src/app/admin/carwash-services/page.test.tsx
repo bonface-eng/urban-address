@@ -75,6 +75,8 @@ describe('AdminCarWashServicesPage', () => {
     // Open Add Service modal and test creating a service
     fireEvent.click(screen.getByRole('button', { name: /Add Service/i }));
     fireEvent.change(screen.getByLabelText(/Service Name/i), { target: { value: 'Foam Wash' } });
+    fireEvent.click(screen.getByRole('combobox', { name: /Service Type/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Carpet' }));
     fireEvent.change(screen.getByLabelText(/Price \(KES\)/i), { target: { value: '450' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Service/i }));
 
@@ -84,6 +86,8 @@ describe('AdminCarWashServicesPage', () => {
         expect.objectContaining({ method: 'POST' })
       );
     });
+    const createCall = fetchMock.mock.calls.find(([url, init]) => url === '/api/admin/carwash-services' && init?.method === 'POST');
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({ serviceType: 'carpet' });
     await waitFor(() => {
       expect(screen.getByText('Foam Wash')).toBeInTheDocument();
     });

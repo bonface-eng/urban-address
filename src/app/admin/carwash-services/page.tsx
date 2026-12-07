@@ -41,6 +41,7 @@ import {
   CarWashCategory,
   CarWashPricingType,
   CarWashService,
+  CarWashServiceType,
   CarWashServiceTier,
   formatKes,
   formatServicePrice,
@@ -53,6 +54,7 @@ import { cn } from '@/lib/utils';
 
 interface FormState {
   name: string;
+  serviceType: CarWashServiceType;
   category: CarWashCategory;
   pricingType: CarWashPricingType;
   price: string;
@@ -69,6 +71,7 @@ interface FormState {
 
 const INITIAL_FORM: FormState = {
   name: '',
+  serviceType: 'vehicle',
   category: 'Wash',
   pricingType: 'fixed',
   price: '',
@@ -169,6 +172,7 @@ export default function AdminCarWashServicesPage() {
     setEditingService(service);
     setForm({
       name: service.name,
+      serviceType: service.serviceType === 'carpet' ? 'carpet' : 'vehicle',
       category: service.category,
       pricingType: service.pricingType,
       price: service.price !== undefined ? String(service.price) : '',
@@ -209,6 +213,7 @@ export default function AdminCarWashServicesPage() {
 
     const payload = {
       name: form.name.trim(),
+      serviceType: form.serviceType,
       category: form.category,
       pricingType: form.pricingType,
       price: form.pricingType === 'fixed' ? Number(form.price) : null,
@@ -453,6 +458,9 @@ export default function AdminCarWashServicesPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-zinc-900">{service.name}</span>
                         <Badge variant="outline" className="text-[10px] uppercase font-bold">
+                          {service.serviceType === 'carpet' ? 'Carpet' : 'Vehicle'}
+                        </Badge>
+                        <Badge variant="outline" className="text-[10px] uppercase font-bold">
                           {service.pricingType}
                         </Badge>
                         {!service.isActive && (
@@ -580,6 +588,20 @@ export default function AdminCarWashServicesPage() {
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Normal Wash"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Service Type</Label>
+              <Select
+                value={form.serviceType}
+                onValueChange={(serviceType: CarWashServiceType) => setForm((f) => ({ ...f, serviceType }))}
+              >
+                <SelectTrigger aria-label="Service Type"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="vehicle">Vehicle</SelectItem>
+                  <SelectItem value="carpet">Carpet</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

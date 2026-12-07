@@ -79,6 +79,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { Product, BusinessUnit, Order } from '@/lib/types';
+import { isCarwashServiceType, resolveCarwashServiceType, type CarwashServiceType } from '@/lib/carwash-service-type';
 import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
 import { collection, query, orderBy, addDoc, where, doc, updateDoc, deleteDoc, getDocs, limit, writeBatch } from '@/lib/db';
 import { toast } from '@/hooks/use-toast';
@@ -184,6 +185,7 @@ export default function InventoryCatalogue() {
 
   // Service Form State
   const [serviceName, setServiceName] = useState('');
+  const [serviceType, setServiceType] = useState<CarwashServiceType>('vehicle');
   const [servicePrice, setServicePrice] = useState('');
   const [serviceCat, setServiceCategory] = useState('Detailing');
   const [serviceCommission, setServiceCommission] = useState('30');
@@ -264,6 +266,7 @@ export default function InventoryCatalogue() {
     setEditingItem(item);
     if (item.unit === 'CARWASH') {
       setServiceName(item.name);
+      setServiceType(resolveCarwashServiceType(item.serviceType));
       setServicePrice(String(item.price));
       setServiceCategory(item.category);
       setServiceCommission(String(item.commission ?? 30));
@@ -664,12 +667,18 @@ export default function InventoryCatalogue() {
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firestore || !profile) return;
+
+    if (!isCarwashServiceType(serviceType)) {
+      toast({ variant: 'destructive', title: 'Invalid service type', description: 'Choose Vehicle or Carpet.' });
+      return;
+    }
     
     setIsSubmitting(true);
     toast({ title: "Saving service", description: `Updating detailing service: ${serviceName}` });
 
     const serviceData = { 
       name: serviceName, 
+      serviceType,
       category: serviceCat, 
       price: Number(servicePrice), 
       commission: Number(serviceCommission), 
@@ -740,6 +749,7 @@ export default function InventoryCatalogue() {
     setEditingItem(item);
     if (item.unit === 'CARWASH') {
       setServiceName(item.name);
+      setServiceType(resolveCarwashServiceType(item.serviceType));
       setServicePrice(item.price !== null && item.price !== undefined ? item.price.toString() : '');
       setServiceCategory(item.category);
       setServiceCommission(item.commission?.toString() || '30');
@@ -769,7 +779,7 @@ export default function InventoryCatalogue() {
   const resetForms = () => { 
     setEditingItem(null); setName(''); setCategory(''); setPrice(''); setCostPrice('');
     setStockLevel(''); setMinStock(''); setBarcode(''); setUnit('STORE'); setImageUrl(''); 
-    setServiceName(''); setServicePrice(''); setServiceCommission('30'); setServiceCommissionNight('30');
+    setServiceName(''); setServiceType('vehicle'); setServicePrice(''); setServiceCommission('30'); setServiceCommissionNight('30');
     setServiceImageUrl(''); setProductAnalytics(null);
   };
 
@@ -963,7 +973,7 @@ export default function InventoryCatalogue() {
 
         <Card className="ua-inventory-table border-none shadow-sm rounded-[2.5rem] overflow-hidden bg-white border border-zinc-100">
           <CardContent className="p-0 overflow-x-auto no-scrollbar">
-            <Table className="min-w-[800px]">
+            <Table className="min-w-[900px]">
               <TableHeader className="bg-zinc-50/50">
                 <TableRow className="hover:bg-transparent border-zinc-100">
                   <TableHead className="pl-6 w-12 h-16">
@@ -973,6 +983,7 @@ export default function InventoryCatalogue() {
                   </TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-zinc-400">Description</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-zinc-400">Class</TableHead>
+                  <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-zinc-400">Service Type</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Price</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Stock</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Valuation</TableHead>
@@ -982,7 +993,7 @@ export default function InventoryCatalogue() {
               <TableBody>
                 {inventoryLoading || inventory === null ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-40 text-center">
+                    <TableCell colSpan={8} className="h-40 text-center">
                       <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 text-zinc-400">
                         <span className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-primary" />
                         <span className="text-[10px] font-bold uppercase tracking-widest">Loading inventory records…</span>
@@ -990,9 +1001,9 @@ export default function InventoryCatalogue() {
                     </TableCell>
                   </TableRow>
                 ) : inventoryError ? (
-                  <TableRow><TableCell colSpan={7} className="h-32 text-center text-xs font-semibold text-red-600">Inventory could not be loaded. Check the database connection and reload.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="h-32 text-center text-xs font-semibold text-red-600">Inventory could not be loaded. Check the database connection and reload.</TableCell></TableRow>
                 ) : paginatedInventory.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="h-32 text-center text-xs font-semibold text-zinc-400">No inventory items match this view.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="h-32 text-center text-xs font-semibold text-zinc-400">No inventory items match this view.</TableCell></TableRow>
                 ) : paginatedInventory.map((item) => {
                   const isSelected = selectedItemIds.includes(item.id!);
                   const isLow = item.unit !== 'CARWASH' && (item.stockLevel || 0) <= (item.minStock || 0) && (item.stockLevel || 0) > 0;
@@ -1017,6 +1028,7 @@ export default function InventoryCatalogue() {
                         </div>
                       </TableCell>
                       <TableCell><Badge variant="outline" className="text-[7px] md:text-[8px] font-black uppercase border-zinc-200 px-2">{item.category}</Badge></TableCell>
+                      <TableCell>{item.unit === 'CARWASH' ? <Badge variant="secondary" className="text-[7px] md:text-[8px] font-black uppercase">{resolveCarwashServiceType(item.serviceType)}</Badge> : <span className="text-zinc-300">—</span>}</TableCell>
                       <TableCell className="text-right">
                         {editingPriceId === item.id ? (
                           <div className="flex items-center justify-end gap-1">
@@ -1196,6 +1208,7 @@ export default function InventoryCatalogue() {
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                 <div className="md:col-span-2"><ImageUpload onUploadComplete={setServiceImageUrl} defaultValue={serviceImageUrl} label="Service illustration" category="carwash" /></div>
                 <div className="space-y-2 md:col-span-2"><Label>Service name</Label><Input value={serviceName} onChange={e => setServiceName(e.target.value)} placeholder="e.g. Executive Interior Detailing" className="h-12" required /></div>
+                <div className="space-y-2"><Label>Service Type</Label><Select value={serviceType} onValueChange={(value: CarwashServiceType) => setServiceType(value)}><SelectTrigger className="h-12"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="vehicle">Vehicle</SelectItem><SelectItem value="carpet">Carpet</SelectItem></SelectContent></Select></div>
                 <div className="space-y-2"><Label>Base price (KES)</Label><Input type="number" min="0" value={servicePrice} onChange={e => setServicePrice(e.target.value)} className="h-12" required /></div>
                 <div className="space-y-2"><Label>Standard commission (%)</Label><Input type="number" min="0" max="100" value={serviceCommission} onChange={e => setServiceCommission(e.target.value)} className="h-12" required /></div>
                 <div className="space-y-2"><Label>Night shift commission (%)</Label><Input type="number" min="0" max="100" value={serviceCommissionNight} onChange={e => setServiceCommissionNight(e.target.value)} className="h-12" required /></div>
