@@ -198,12 +198,12 @@ describe('CarwashPOS end-to-end flow', () => {
     });
 
     // Suppose Normal Wash catalog price was later changed to 500
-    (global.fetch as any).mockResolvedValueOnce({
+    vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         services: CAR_WASH_SERVICES.map((s) => (s.id === 'wash-normal' ? { ...s, price: 500 } : s)),
       }),
-    });
+    } as Response);
 
     render(<CarwashPOS />);
     await waitFor(() => expect(screen.getByText('Exterior Wash')).toBeInTheDocument());
@@ -249,7 +249,7 @@ describe('CarwashPOS end-to-end flow', () => {
   }, 15000);
 
   it('lists catalog carpet services only in Carpet mode and saves the line type', async () => {
-    (global.fetch as any).mockResolvedValueOnce({
+    vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         services: [
@@ -267,7 +267,7 @@ describe('CarwashPOS end-to-end flow', () => {
           },
         ],
       }),
-    });
+    } as Response);
     render(<CarwashPOS />);
     await waitFor(() => expect(screen.getByText('Normal Wash')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Carpet Shampoo Test/i })).not.toBeInTheDocument();
