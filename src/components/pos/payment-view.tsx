@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,12 +18,16 @@ import {
   Zap, 
   MapPin 
 } from 'lucide-react';
-import { PaystackPayment } from './paystack-payment';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { verifyPaystackTransaction } from '@/lib/actions';
 import { useTerminal } from '@/hooks/use-terminal';
 import { useUser } from '@/lib/data';
+
+const PaystackPayment = dynamic(
+  () => import('./paystack-payment').then((module) => module.PaystackPayment),
+  { ssr: false }
+);
 
 interface PaymentViewProps {
   total: number;

@@ -323,7 +323,7 @@ export default function RootLandingPage() {
                           <article key={product.id || product.name} className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white transition duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-lg hover:shadow-orange-900/5">
                             <Link href={product.id ? '/client/product/' + product.id : section.href} aria-label={'View ' + product.name} className="block">
                               <div className="relative aspect-[4/4.4] overflow-hidden bg-[#F1EFEB]">
-                                <Image src={product.image || '/assets/logo.png'} alt={product.name} fill className={'object-cover transition duration-700 group-hover:scale-105 ' + (!product.image ? 'p-12 opacity-20' : '')} sizes="(max-width: 640px) 50vw, 25vw" />
+                                <Image src={product.image || '/assets/logo.png'} alt={product.name} fill className={(product.unit === 'LOUNGE' ? 'object-contain bg-[#F1EFEB] p-3 ' : 'object-cover ') + 'transition duration-700 group-hover:scale-105 ' + (!product.image ? 'p-12 opacity-20' : '')} sizes="(max-width: 640px) 50vw, 25vw" />
                                 <Badge className="absolute left-3 top-3 rounded-md border-0 bg-white/95 px-2.5 py-1 text-[8px] font-black uppercase tracking-wider text-zinc-700 shadow-sm">{product.category}</Badge>
                                 {product.unit !== 'CARWASH' && product.stockLevel <= 0 && (
                                   <div className="absolute inset-0 flex items-center justify-center bg-white/65"><Badge className="rounded-md bg-zinc-700 text-white">Sold out</Badge></div>

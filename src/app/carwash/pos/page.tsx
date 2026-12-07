@@ -278,9 +278,14 @@ export default function CarwashPOS() {
   const { data: recentJobs } = useCollection<CarwashJob>(recentJobsQuery);
   const { data: rawPendingOrders } = useCollection<Order>(ordersBaseQuery);
 
-  const inventoryIdSet = useMemo(
-    () => new Set((inventoryServices || []).map((s) => s.id).filter(Boolean) as string[]),
+  const availableInventoryServices = useMemo(
+    () => (inventoryServices || []).filter((service) => service.archived !== true && service.is_active !== false),
     [inventoryServices]
+  );
+
+  const inventoryIdSet = useMemo(
+    () => new Set(availableInventoryServices.map((s) => s.id).filter(Boolean) as string[]),
+    [availableInventoryServices]
   );
 
   const pendingOrders = useMemo(() => {
@@ -322,10 +327,10 @@ export default function CarwashPOS() {
 
   const vehicleInventoryServices = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
-    return filterCarwashServicesByType((inventoryServices || []).filter((s) => s.archived !== true), 'vehicle')
+    return filterCarwashServicesByType(availableInventoryServices, 'vehicle')
       .filter((s) => selectedCategory === 'All' || s.category === selectedCategory)
       .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower));
-  }, [inventoryServices, searchTerm, selectedCategory]);
+  }, [availableInventoryServices, searchTerm, selectedCategory]);
 
   const carpetCatalogServices = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
@@ -337,15 +342,15 @@ export default function CarwashPOS() {
   const filteredCarpetServices = useMemo(() => {
     if (!inventoryServices) return [];
     const queryLower = searchTerm.trim().toLowerCase();
-    return filterCarwashServicesByType(inventoryServices.filter((s) => s.archived !== true), 'carpet').filter(
+    return filterCarwashServicesByType(availableInventoryServices, 'carpet').filter(
       (s) =>
         !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower)
     );
-  }, [inventoryServices, searchTerm]);
+  }, [inventoryServices, availableInventoryServices, searchTerm]);
 
   const carpetServicesExist =
     filterCarwashServicesByType(catalogServices, 'carpet').some((s) => s.isActive !== false) ||
-    (inventoryServices || []).some((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'carpet');
+    availableInventoryServices.some((s) => resolveCarwashServiceType(s.serviceType) === 'carpet');
 
   const changeJobType = (nextMode: 'VEHICLE' | 'CARPET') => {
     const currentType: CarWashServiceType = jobType === 'VEHICLE' ? 'vehicle' : 'carpet';
@@ -473,7 +478,7 @@ export default function CarwashPOS() {
 
   useBarcodeScanner((barcode) => {
     const activeType: CarWashServiceType = jobType === 'VEHICLE' ? 'vehicle' : 'carpet';
-    const product = inventoryServices?.find((s) => s.barcode === barcode && resolveCarwashServiceType(s.serviceType) === activeType);
+    const product = availableInventoryServices.find((s) => s.barcode === barcode && resolveCarwashServiceType(s.serviceType) === activeType);
     if (product) {
       addInventoryServiceToCart(product);
       toast({ title: 'Item Added', description: product.name });
@@ -1205,12 +1210,12 @@ export default function CarwashPOS() {
               >
                 All ({
                   filterCarwashServicesByType(catalogServices.filter((s) => s.isActive !== false), 'vehicle').length +
-                  (inventoryServices || []).filter((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'vehicle').length
+                  availableInventoryServices.filter((s) => resolveCarwashServiceType(s.serviceType) === 'vehicle').length
                 })
               </button>
               {CAR_WASH_CATEGORIES.map((category) => {
                 const count = filterCarwashServicesByType(catalogServices.filter((s) => s.isActive !== false), 'vehicle').filter((s) => s.category === category).length +
-                  (inventoryServices || []).filter((s) => s.archived !== true && resolveCarwashServiceType(s.serviceType) === 'vehicle' && s.category === category).length;
+                  availableInventoryServices.filter((s) => resolveCarwashServiceType(s.serviceType) === 'vehicle' && s.category === category).length;
                 if (count === 0) return null;
                 const active = selectedCategory === category;
                 return (

@@ -1,6 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbAdmin } from '@/lib/db/admin';
+import { getLoungeProductImage } from '@/lib/lounge-product-images';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,6 +21,7 @@ function publicProduct(id: string, data: Record<string, any>) {
   const stock = data.stockLevel !== null && data.stockLevel !== undefined ? Number(data.stockLevel) : null;
   const rawPrice = data.price !== null && data.price !== undefined ? Number(data.price) : null;
   const trackStock = data.trackStock !== false && data.track_stock !== false;
+  const unit = String(data.unit || '').toUpperCase();
   return {
     id,
     name: typeof data.name === 'string' ? data.name : 'Unnamed product',
@@ -29,8 +31,10 @@ function publicProduct(id: string, data: Record<string, any>) {
     // Public clients need availability, not the exact stock count.
     stockLevel: stock !== null && !isNaN(stock) ? (stock > 0 ? 1 : 0) : null,
     trackStock,
-    unit: String(data.unit || '').toUpperCase(),
-    image: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : (typeof data.image === 'string' ? data.image : ''),
+    unit,
+    image: unit === 'LOUNGE'
+      ? getLoungeProductImage({ ...data, unit }) || ''
+      : (typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : (typeof data.image === 'string' ? data.image : '')),
     size: data.size || undefined,
     sizeUnit: typeof data.sizeUnit === 'string' ? data.sizeUnit : undefined,
   };
