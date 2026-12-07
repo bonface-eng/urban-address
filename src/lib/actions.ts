@@ -11,6 +11,7 @@ import {
   VALID_STAFF_ROLES,
 } from '@/lib/admin-auth';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
+import { notifyPrimaryStaffRequest, notifyStaffAccessDecision } from '@/lib/staff-notifications';
 
 async function fileToBuffer(file: File): Promise<Buffer> {
   if (typeof file.arrayBuffer === 'function') {
@@ -603,8 +604,21 @@ export async function adminCreateUser(data: {
     if (upperRole !== 'CLIENT') {
       await supaAdmin.from('staff_account_audit').insert({
         actor_user_id: caller.uid, target_user_id: uid, action: 'REQUESTED', previous_state: {},
-        new_state: { requested_role: upperRole, requested_units: Array.isArray(data.assignedUnits) ? data.assignedUnits : [], approval_status: 'pending' }, module: 'staff',
+        new_state: {
+          full_name: displayName, email: normalizedEmail, phone_number: null, requested_role: upperRole,
+          requested_units: Array.isArray(data.assignedUnits) ? data.assignedUnits : [], approval_status: 'pending',
+          submitted_at: new Date(now).toISOString(), user_id: uid,
+        }, module: 'staff',
       });
+      try {
+        await notifyPrimaryStaffRequest({
+          fullName: displayName, phoneNumber: '', email: normalizedEmail, requestedRole: upperRole,
+          requestedUnits: Array.isArray(data.assignedUnits) ? data.assignedUnits : [], userId: uid,
+          submittedAt: new Date(now).toISOString(),
+        });
+      } catch {
+        console.warn('[STAFF_ACCESS] Primary Admin email notification failed; request remains visible in the approval queue.');
+      }
     }
 
     try {
@@ -639,6 +653,7 @@ export async function decideStaffAccess(data: {
       return { success: false, message: 'Invalid staff account reference.' };
     }
     const supabase = await createSupabaseServerClient();
+    const supaAdmin = getSupabaseAdminClient();
     const { data: result, error } = await supabase.rpc('decide_staff_access', {
       target_user_id: data.targetUserId,
       approve: data.approve,
@@ -647,7 +662,18 @@ export async function decideStaffAccess(data: {
       decision_reason: data.approve ? null : String(data.reason || '').trim(),
     });
     if (error) return { success: false, message: error.message };
-    return result?.ok ? { success: true } : { success: false, message: 'The staff request could not be updated.' };
+    if (!result?.ok) return { success: false, message: 'The staff request could not be updated.' };
+    try {
+      const { data: target } = await supaAdmin.from('profiles').select('email, display_name').eq('id', data.targetUserId).maybeSingle();
+      if (target?.email) await notifyStaffAccessDecision({
+        name: String(target.display_name || 'Staff applicant'), email: String(target.email),
+        approved: data.approve, finalRole: data.approve ? String(data.finalRole || '').toUpperCase() : undefined,
+        reason: data.approve ? undefined : String(data.reason || '').trim(),
+      });
+    } catch {
+      console.warn('[STAFF_ACCESS] Applicant decision email notification failed.');
+    }
+    return { success: true };
   } catch (error: any) {
     return { success: false, message: mapAdminAuthError(error) };
   }

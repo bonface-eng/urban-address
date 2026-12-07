@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail, RefreshCcw, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail, Phone, RefreshCcw, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -30,6 +30,8 @@ const TERMS_VERSION = '2024-08';
 type FieldErrors = {
   name?: string;
   email?: string;
+  phoneNumber?: string;
+  requestedRole?: string;
   password?: string;
   confirmPassword?: string;
   acceptTerms?: string;
@@ -44,6 +46,7 @@ export default function SignUpPage() {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -51,7 +54,7 @@ export default function SignUpPage() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [requestsStaff, setRequestsStaff] = useState(false);
-  const [requestedRole, setRequestedRole] = useState('ATTENDANT');
+  const [requestedRole, setRequestedRole] = useState('');
   const [requestedUnits, setRequestedUnits] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -97,6 +100,7 @@ export default function SignUpPage() {
 
     const fullName = name.trim();
     const normalizedEmail = email.trim().toLowerCase();
+    const staffRegistration = requestsStaff && requestedRole !== 'CLIENT';
     const nextErrors: FieldErrors = {};
 
     if (!fullName || fullName.length < 2) {
@@ -105,6 +109,12 @@ export default function SignUpPage() {
     if (!normalizedEmail || !EMAIL_PATTERN.test(normalizedEmail)) {
       nextErrors.email = 'Enter a valid email address.';
     }
+    const compactPhone = phoneNumber.replace(/[\s().-]/g, '');
+    if (staffRegistration && !(/^0[17]\d{8}$/.test(compactPhone) || /^254[17]\d{8}$/.test(compactPhone) || /^\+[1-9]\d{7,14}$/.test(compactPhone))) {
+      nextErrors.phoneNumber = 'Enter a valid phone number, such as 0712345678 or +254712345678.';
+    }
+    if (requestsStaff && !requestedRole) nextErrors.requestedRole = 'Select a requested role.';
+    if (staffRegistration && requestedUnits.length === 0) nextErrors.requestedRole = 'Select at least one business unit.';
     if (password.length < 8 || passwordStrength < 50) {
       nextErrors.password = 'Use at least 8 characters and include an uppercase letter, number, or symbol.';
     }
@@ -120,6 +130,8 @@ export default function SignUpPage() {
       setFormError(
         nextErrors.name ||
           nextErrors.email ||
+          nextErrors.phoneNumber ||
+          nextErrors.requestedRole ||
           nextErrors.password ||
           nextErrors.confirmPassword ||
           nextErrors.acceptTerms ||
@@ -140,18 +152,20 @@ export default function SignUpPage() {
         body: JSON.stringify({
           fullName,
           email: normalizedEmail,
+          ...(staffRegistration ? { phoneNumber: compactPhone } : {}),
           password,
           confirmPassword,
           acceptTerms,
           marketingOptIn,
-          accountType: requestsStaff ? 'STAFF' : 'CLIENT',
-          ...(requestsStaff ? { requestedRole, requestedUnits } : {}),
+          accountType: staffRegistration ? 'STAFF' : 'CLIENT',
+          ...(staffRegistration ? { requestedRole, requestedUnits } : {}),
         }),
       });
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (payload.field === 'fullName') setFieldErrors({ name: payload.error });
+        else if (payload.field === 'phoneNumber') setFieldErrors({ phoneNumber: payload.error });
         else if (payload.field === 'email' || payload.field === 'password' || payload.field === 'confirmPassword' || payload.field === 'acceptTerms') {
           setFieldErrors({ [payload.field]: payload.error });
         }
@@ -339,12 +353,18 @@ export default function SignUpPage() {
               {requestsStaff && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="text-[10px] font-bold uppercase tracking-wide text-zinc-600">Requested role
                   <select value={requestedRole} onChange={(event) => setRequestedRole(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm normal-case">
-                    {['ADMIN','MANAGER','SUPERVISOR','CASHIER','STOREKEEPER','ATTENDANT','KITCHEN'].map((item) => <option key={item} value={item}>{item}</option>)}
+                    <option value="">Select a role</option>
+                    {[
+                      ['SUPER_ADMIN', 'SUPER ADMIN'], ['ADMIN', 'ADMIN'], ['MANAGER', 'MANAGER'],
+                      ['SUPERVISOR', 'SUPERVISOR'], ['CASHIER', 'CASHIER'], ['STOREKEEPER', 'STOREKEEPER'],
+                      ['ATTENDANT', 'ATTENDANT'], ['KITCHEN', 'KITCHEN'], ['CLIENT', 'CLIENT'],
+                    ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
+                  {fieldErrors.requestedRole && <span className="mt-1 block text-red-600 normal-case">{fieldErrors.requestedRole}</span>}
                 </label>
-                <fieldset className="text-[10px] font-bold uppercase tracking-wide text-zinc-600"><legend>Requested units</legend>
+                {requestedRole !== 'CLIENT' && <fieldset className="text-[10px] font-bold uppercase tracking-wide text-zinc-600"><legend>Requested units</legend>
                   <div className="mt-2 flex flex-wrap gap-3">{[['LOUNGE','Lounge'],['STORE','Store'],['CARWASH','Carwash']].map(([value,label]) => <label key={value} className="inline-flex items-center gap-1.5 normal-case"><input type="checkbox" checked={requestedUnits.includes(value)} onChange={(event) => setRequestedUnits((current) => event.target.checked ? [...current, value] : current.filter((unit) => unit !== value))} />{label}</label>)}</div>
-                </fieldset>
+                </fieldset>}
               </div>}
             </div>
 
@@ -430,6 +450,17 @@ export default function SignUpPage() {
               </div>
 
               <div>
+                {requestsStaff && requestedRole !== 'CLIENT' && <div className="mb-3">
+                  <label htmlFor="signup-phone" className="sr-only">Phone number</label>
+                  <div className="relative">
+                    <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" aria-hidden="true" />
+                    <Input id="signup-phone" name="phoneNumber" type="tel" autoComplete="tel" inputMode="tel" value={phoneNumber}
+                      onChange={(event) => { setPhoneNumber(event.target.value); if (fieldErrors.phoneNumber) setFieldErrors((current) => ({ ...current, phoneNumber: undefined })); }}
+                      placeholder="Phone number (e.g. 0712345678)" aria-invalid={Boolean(fieldErrors.phoneNumber)}
+                      className={cn('h-14 bg-zinc-50 border rounded-2xl pl-12 text-sm font-bold text-zinc-900 placeholder:text-zinc-500 focus-visible:ring-2 focus-visible:ring-primary', fieldErrors.phoneNumber ? 'border-red-400' : 'border-zinc-200')} required />
+                  </div>
+                  {fieldErrors.phoneNumber && <p className="mt-1 px-1 text-xs font-semibold text-red-600">{fieldErrors.phoneNumber}</p>}
+                </div>}
                 <label htmlFor="signup-email" className="sr-only">
                   Email address
                 </label>

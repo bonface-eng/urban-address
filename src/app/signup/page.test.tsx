@@ -98,6 +98,25 @@ describe('SignUp Integration Architecture', () => {
     });
   });
 
+  it('submits staff access requests with phone, requested role, and units', async () => {
+    render(<SignUpPage />);
+    fillValidSignUpForm('Jane Doe', 'staff@urban.co.ke');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Request staff access/i }));
+    fireEvent.change(screen.getByLabelText(/Requested role/i), { target: { value: 'SUPER_ADMIN' } });
+    fireEvent.click(screen.getByLabelText('Lounge'));
+    fireEvent.change(screen.getByPlaceholderText(/Phone number/i), { target: { value: '0712345678' } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign Up/i }));
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    const request = vi.mocked(global.fetch).mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      accountType: 'STAFF',
+      phoneNumber: '0712345678',
+      requestedRole: 'SUPER_ADMIN',
+      requestedUnits: ['LOUNGE'],
+    });
+  });
+
   it('shows the API validation message and does not redirect on registration failure', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

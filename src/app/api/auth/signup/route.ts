@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getRoleHomeRoute } from '@/lib/role-routing';
+import { notifyPrimaryStaffRequest } from '@/lib/staff-notifications';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TERMS_VERSION = '2024-08';
+
+function normalizeStaffPhone(value: string): string | null {
+  const compact = value.replace(/[\s().-]/g, '');
+  if (/^0[17]\d{8}$/.test(compact)) return `+254${compact.slice(1)}`;
+  if (/^254[17]\d{8}$/.test(compact)) return `+${compact}`;
+  if (/^\+[1-9]\d{7,14}$/.test(compact)) return compact;
+  return null;
+}
 
 function getPasswordStrengthScore(password: string): number {
   let strength = 0;
@@ -26,17 +35,22 @@ export async function POST(request: NextRequest) {
 
     const fullName = String(body.fullName ?? body.name ?? '').trim();
     const email = String(body.email ?? '').trim().toLowerCase();
+    const phoneNumberInput = String(body.phoneNumber ?? '').trim();
     const password = typeof body.password === 'string' ? body.password : '';
     const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
     const acceptTerms = body.acceptTerms === true;
     const marketingOptIn = body.marketingOptIn === true;
-    const requestsStaff = body.accountType === 'STAFF';
     const requestedRole = String(body.requestedRole || '').trim().toUpperCase();
+    const requestsStaff = body.accountType === 'STAFF' && requestedRole !== 'CLIENT';
     const requestedUnits: string[] = Array.isArray(body.requestedUnits) ? [...new Set<string>((body.requestedUnits as unknown[]).map((unit) => String(unit).toUpperCase()))] : [];
-    const allowedRoles = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN'];
+    const allowedRoles = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN'];
     const allowedUnits = ['LOUNGE', 'STORE', 'CARWASH'];
     if (requestsStaff && (!allowedRoles.includes(requestedRole) || requestedUnits.length === 0 || requestedUnits.some((unit: string) => !allowedUnits.includes(unit)))) {
       return NextResponse.json({ error: 'Select a valid requested staff role and at least one business unit.' }, { status: 400 });
+    }
+    const phoneNumber = requestsStaff ? normalizeStaffPhone(phoneNumberInput) : null;
+    if (requestsStaff && !phoneNumber) {
+      return NextResponse.json({ error: 'Enter a valid phone number, such as 0712345678 or +254712345678.', field: 'phoneNumber' }, { status: 400 });
     }
 
     if (!fullName || fullName.length < 2 || fullName.length > 100) {
@@ -148,12 +162,12 @@ export async function POST(request: NextRequest) {
 
     const resolvedRole = existingProfile?.role || 'CLIENT';
     if (existingProfile) {
-      await supaAdmin
+      const { error: profileError } = await supaAdmin
         .from('profiles')
         .update({
           ...(requestsStaff ? {
             role: 'CLIENT', account_type: 'STAFF', is_super_admin: false, approval_status: 'pending',
-            requested_role: requestedRole, requested_units: requestedUnits, assigned_units: [], status: 'active', disabled: false,
+            requested_role: requestedRole, requested_units: requestedUnits, assigned_units: [], phone_number: phoneNumber, status: 'active', disabled: false,
             approval_requested_at: new Date().toISOString(),
           } : {}),
           display_name: displayName,
@@ -164,8 +178,12 @@ export async function POST(request: NextRequest) {
           ...(marketingOptIn ? { marketing_consent_updated_at: now, marketing_consent_source: 'signup' } : {}),
         })
         .eq('id', activeUser.id);
+      if (profileError) {
+        console.error('[API_AUTH_SIGNUP] Profile setup failed.', profileError.code || 'profile_write_failed');
+        return NextResponse.json({ error: 'Your account was created, but profile setup could not finish. Contact support before trying again.' }, { status: 500 });
+      }
     } else {
-      await supaAdmin.from('profiles').insert({
+      const { error: profileError } = await supaAdmin.from('profiles').insert({
         id: activeUser.id,
         uid: activeUser.id,
         firebase_id: activeUser.id,
@@ -183,16 +201,30 @@ export async function POST(request: NextRequest) {
         created_at_ms: now,
         ...(requestsStaff ? {
           account_type: 'STAFF', approval_status: 'pending', requested_role: requestedRole,
-          requested_units: requestedUnits, assigned_units: [], approval_requested_at: new Date().toISOString(),
+          requested_units: requestedUnits, assigned_units: [], phone_number: phoneNumber, approval_requested_at: new Date().toISOString(),
         } : {}),
       });
+      if (profileError) {
+        console.error('[API_AUTH_SIGNUP] Profile setup failed.', profileError.code || 'profile_write_failed');
+        return NextResponse.json({ error: 'Your account was created, but profile setup could not finish. Contact support before trying again.' }, { status: 500 });
+      }
     }
 
     if (requestsStaff) {
-      await supaAdmin.from('staff_account_audit').insert({
+      const submittedAt = new Date(now).toISOString();
+      const { error: auditError } = await supaAdmin.from('staff_account_audit').insert({
         actor_user_id: activeUser.id, target_user_id: activeUser.id, action: 'REQUESTED',
-        previous_state: {}, new_state: { requested_role: requestedRole, requested_units: requestedUnits, approval_status: 'pending' }, module: 'staff',
+        previous_state: {}, new_state: {
+          full_name: displayName, email, phone_number: phoneNumber, requested_role: requestedRole,
+          requested_units: requestedUnits, approval_status: 'pending', submitted_at: submittedAt, user_id: activeUser.id,
+        }, module: 'staff',
       });
+      if (auditError) console.error('[API_AUTH_SIGNUP] Staff request audit could not be written.', auditError.code || 'audit_write_failed');
+      try {
+        await notifyPrimaryStaffRequest({ fullName: displayName, phoneNumber: phoneNumber!, email, requestedRole, requestedUnits, userId: activeUser.id, submittedAt });
+      } catch {
+        console.warn('[API_AUTH_SIGNUP] Staff request email notification failed; request remains visible in the approval queue.');
+      }
     }
 
     const redirectTo = requestsStaff ? '/' : getRoleHomeRoute({ role: resolvedRole, email });
@@ -211,8 +243,8 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error) {
-    console.error('[API_AUTH_SIGNUP]', error);
+  } catch {
+    console.error('[API_AUTH_SIGNUP] Registration request failed.');
     return NextResponse.json(
       { error: 'We could not process your registration right now. Please try again.' },
       { status: 500 }
