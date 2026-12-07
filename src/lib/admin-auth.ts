@@ -4,15 +4,7 @@ import * as admin from '@/lib/db/admin';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-
-export const ROOT_ADMIN_EMAILS = [
-  'gackstoneb@gmail.com',
-  'bonfacewana3072@gmail.com',
-  'urbanautoexpressnakuru@gmail.com',
-  'urbanaautoexpressnakuru@gmail.com',
-  'samuelkarani044@gmail.com',
-  'gmaina424@gmail.com',
-];
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 export const VALID_STAFF_ROLES = [
   'SUPER_ADMIN',
@@ -30,6 +22,7 @@ export interface VerifiedAdminCaller {
   email: string;
   role: string;
   isSuperAdmin: boolean;
+  isPrimarySuperAdmin: boolean;
   app: admin.app.App;
   auth: admin.auth.Auth;
   db: admin.firestore.Firestore;
@@ -88,43 +81,45 @@ export async function verifyAdminCaller(
     email = String(data.user.email || '').trim().toLowerCase();
   }
 
-  const [profileResult, { data: adminRow }] = await Promise.all([
-    supaAdmin
-      .from('profiles')
-      .select('id, uid, email, role, is_super_admin, disabled, status')
-      .or(`id.eq.${uid},uid.eq.${uid}`)
-      .maybeSingle(),
-    email
-      ? supaAdmin.from('admins').select('email, is_root').ilike('email', email).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
+  const profileResult = await supaAdmin
+    .from('profiles')
+    .select('id, uid, email, role, is_super_admin, disabled, status, account_type, approval_status')
+    .or(`id.eq.${uid},uid.eq.${uid}`)
+    .maybeSingle();
 
   const profileRow = profileResult.data;
-
-  if (profileRow?.disabled === true || profileRow?.status === 'suspended') {
+  const effectiveUid = String(profileRow?.id || uid);
+  const isPrimarySuperAdmin = effectiveUid === PRIMARY_SUPER_ADMIN_ID;
+  if (profileRow?.disabled === true || profileRow?.status === 'suspended' || profileRow?.status === 'deactivated' || profileRow?.status === 'deleted') {
     throw new Error('ACCOUNT_DISABLED');
+  }
+  const approvalStatus = String(profileRow?.approval_status || 'legacy').toLowerCase();
+  if (String(profileRow?.account_type || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approvalStatus)) {
+    throw new Error(approvalStatus === 'pending' ? 'ACCOUNT_PENDING_APPROVAL' : 'ACCOUNT_NOT_APPROVED');
   }
 
   const role = String(profileRow?.role || '').toUpperCase();
-  const isSuperAdmin =
-    email === 'gackstoneb@gmail.com' ||
-    profileRow?.is_super_admin === true ||
-    role === 'SUPER_ADMIN' ||
-    ROOT_ADMIN_EMAILS.includes(email) ||
-    Boolean(adminRow?.is_root);
-
-  const isAdmin = isSuperAdmin || role === 'ADMIN';
-  const isManager = options?.allowManagers && (role === 'MANAGER' || role === 'SUPERVISOR');
+  const accountActive = profileRow?.disabled !== true &&
+    ['active', null, undefined].includes(profileRow?.status) &&
+    ['approved', 'legacy'].includes(approvalStatus);
+  const isSuperAdmin = isPrimarySuperAdmin || (
+    role === 'SUPER_ADMIN' && profileRow?.is_super_admin === true &&
+    accountActive
+  );
+  const isAdmin = isSuperAdmin || (role === 'ADMIN' && accountActive);
+  const isManager = options?.allowManagers && ['MANAGER', 'SUPERVISOR'].includes(role) &&
+    accountActive;
 
   if (!isAdmin && !isManager) {
     throw new Error('ADMIN_PRIVILEGES_REQUIRED');
   }
 
   return {
-    uid,
-    email,
+    uid: effectiveUid,
+    email: String(profileRow?.email || email).trim().toLowerCase(),
     role: isSuperAdmin ? 'SUPER_ADMIN' : isAdmin ? 'ADMIN' : role,
     isSuperAdmin,
+    isPrimarySuperAdmin,
     app,
     auth,
     db,

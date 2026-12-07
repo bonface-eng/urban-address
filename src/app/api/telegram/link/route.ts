@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as admin from '@/lib/db/admin';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,9 +17,11 @@ async function currentUser(request: NextRequest) {
   catch { return null; }
 }
 
-function accessRole(profile: any, email?: string): TelegramRole | null {
+function accessRole(profile: any, uid: string): TelegramRole | null {
+  const approval = String(profile?.approvalStatus || 'legacy').toLowerCase();
+  if (profile?.disabled === true || (profile?.status && profile.status !== 'active') || (String(profile?.accountType || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approval))) return null;
   const role = String(profile?.role || '').toUpperCase();
-  if (role === 'ADMIN' || ['urbanautoexpressnakuru@gmail.com','urbanaautoexpressnakuru@gmail.com','samuelkarani044@gmail.com','gmaina424@gmail.com','bonfacewana3072@gmail.com'].includes(String(email || '').toLowerCase())) return 'OWNER';
+  if (uid === PRIMARY_SUPER_ADMIN_ID || role === 'SUPER_ADMIN' || role === 'ADMIN') return 'OWNER';
   if (role === 'MANAGER' || role === 'SUPERVISOR') return 'MANAGER';
   if (['CASHIER','STOREKEEPER','ATTENDANT','KITCHEN'].includes(role)) return 'STAFF';
   return null;
@@ -54,7 +57,7 @@ export async function POST(request: NextRequest) {
     const profileSnap = await db.collection('users').doc(user.uid).get();
     if (!profileSnap.exists) return NextResponse.json({ error: 'Your staff profile could not be found.' }, { status: 404 });
     const profile = profileSnap.data()!;
-    const role = accessRole(profile, user.email);
+    const role = accessRole(profile, user.uid);
     if (!role) return NextResponse.json({ error: 'Telegram linking is available to active staff accounts only.' }, { status: 403 });
 
     if (action === 'request') {

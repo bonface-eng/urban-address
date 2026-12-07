@@ -1,13 +1,3 @@
-// Client-safe copy (admin-auth.ts is server-only and must not be imported here).
-const ROOT_ADMIN_EMAILS = [
-  'gackstoneb@gmail.com',
-  'bonfacewana3072@gmail.com',
-  'urbanautoexpressnakuru@gmail.com',
-  'urbanaautoexpressnakuru@gmail.com',
-  'samuelkarani044@gmail.com',
-  'gmaina424@gmail.com',
-];
-
 export interface RoleRoutingInput {
   role?: string | null;
   email?: string | null;
@@ -27,14 +17,11 @@ export interface RoleRoutingInput {
  */
 export function getRoleHomeRoute({
   role,
-  email,
   isSuperAdmin = false,
 }: RoleRoutingInput): string {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
-  const isRootAdmin = Boolean(normalizedEmail && ROOT_ADMIN_EMAILS.includes(normalizedEmail));
   const upperRole = String(role || '').trim().toUpperCase();
 
-  if (isSuperAdmin || isRootAdmin || upperRole === 'ADMIN') {
+  if (isSuperAdmin || upperRole === 'SUPER_ADMIN' || upperRole === 'ADMIN') {
     return '/dashboard';
   }
 
@@ -64,7 +51,11 @@ export function getRoleBaselinePaths(role?: string | null, isSuperAdmin = false)
 
   switch (upperRole) {
     case 'ADMIN':
-      return ['*'];
+      return [
+        '/dashboard', '/settings', '/lounge', '/store', '/carwash/pos', '/carwash',
+        '/inventory', '/sales-history', '/customers', '/finance', '/reports',
+        '/employees', '/suppliers', '/attendants', '/kds',
+      ];
     case 'MANAGER':
     case 'SUPERVISOR':
       return [
@@ -85,19 +76,11 @@ export function getRoleBaselinePaths(role?: string | null, isSuperAdmin = false)
         '/kds',
       ];
     case 'CASHIER':
-      return [
-        '/dashboard',
-        '/settings',
-        '/lounge',
-        '/store',
-        '/carwash/pos',
-        '/sales-history',
-        '/customers',
-      ];
+      return ['/dashboard', '/settings', '/sales-history', '/customers'];
     case 'STOREKEEPER':
-      return ['/inventory', '/suppliers', '/store', '/dashboard', '/settings'];
+      return ['/inventory', '/suppliers', '/dashboard', '/settings'];
     case 'ATTENDANT':
-      return ['/carwash', '/attendants', '/dashboard', '/settings'];
+      return ['/dashboard', '/settings'];
     case 'KITCHEN':
       return ['/kds', '/settings'];
     default:

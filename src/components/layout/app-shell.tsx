@@ -181,6 +181,22 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     }
 
     if (!isSuperAdmin && role && !isClientView && !isSetupPage) {
+      const unitPages = ['/lounge', '/store', '/inventory', '/carwash/pos', '/carwash', '/attendants', '/kds'];
+      if (role !== 'ADMIN' && unitPages.includes(pathname)) {
+        const units = profile?.assignedUnits || [];
+        const legacyUnassignedAccess = profile?.approvalStatus === 'legacy' && units.length === 0;
+        const unitAuthorized = legacyUnassignedAccess ||
+          (pathname === '/lounge' && units.includes('LOUNGE')) ||
+          (pathname === '/store' && units.includes('STORE')) ||
+          (pathname === '/inventory' && units.length > 0) ||
+          (['/carwash/pos', '/carwash', '/attendants'].includes(pathname) && units.includes('CARWASH')) ||
+          (pathname === '/kds' && role === 'KITCHEN');
+        if (!unitAuthorized) {
+          const fallbackMap: Record<string, string> = { LOUNGE: '/lounge', STORE: '/store', CARWASH: '/carwash/pos' };
+          router.replace(units.map((unit) => fallbackMap[unit]).find(Boolean) || roleHome);
+          return;
+        }
+      }
       const baseline = getRoleBaselinePaths(role, isSuperAdmin);
       if (baseline.includes('*')) return;
 

@@ -22,6 +22,7 @@ const TOP_LEVEL_TABLE_MAP: Record<string, { table: string; pkColumn?: string; is
   users: { table: 'profiles', pkColumn: 'uid' },
   profiles: { table: 'profiles', pkColumn: 'uid' },
   admins: { table: 'admins', pkColumn: 'email' },
+  staff_account_audit: { table: 'staff_account_audit' },
   branches: { table: 'branches' },
   inventory: { table: 'inventory' },
   inventory_backups: { table: 'inventory_backups' },
@@ -395,7 +396,9 @@ export function rowToDocument<T = Record<string, any>>(
 const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
   profiles: new Set([
     'id', 'uid', 'firebase_id', 'email', 'display_name', 'first_name', 'middle_name', 'last_name',
-    'role', 'account_type', 'is_super_admin', 'disabled', 'has_pin', 'assigned_units', 'branch_ids', 'active_branch_id', 'photo_url',
+    'role', 'account_type', 'is_super_admin', 'disabled', 'status', 'approval_status', 'requested_role', 'requested_units',
+    'approval_requested_at', 'approved_at', 'approved_by', 'rejected_at', 'rejected_by', 'rejection_reason',
+    'has_pin', 'assigned_units', 'branch_ids', 'active_branch_id', 'photo_url',
     'phone_number', 'address', 'delivery_location', 'mpesa_number', 'paystack_recipient_code',
     'must_change_password', 'base_salary', 'loyalty_points', 'total_spent', 'loyalty_reconciled_at',
     'loyalty_reconciliation_id', 'seen_versions', 'email_verified', 'email_verified_at',
@@ -441,6 +444,9 @@ const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
     'id', 'firebase_id', 'action', 'actor_uid', 'actor_email', 'actor_name', 'actor_type',
     'target_type', 'target_id', 'details', 'event_id', 'webhook_url', 'severity',
     'created_at_ms', 'raw_data',
+  ]),
+  staff_account_audit: new Set([
+    'id', 'actor_user_id', 'target_user_id', 'action', 'previous_state', 'new_state', 'module', 'created_at',
   ]),
 };
 

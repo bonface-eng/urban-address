@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient, getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getRoleHomeRoute } from '@/lib/role-routing';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ROOT_ADMINS = [
-  'gackstoneb@gmail.com',
-  'bonfacewana3072@gmail.com',
-  'urbanautoexpressnakuru@gmail.com',
-  'urbanaautoexpressnakuru@gmail.com',
-  'samuelkarani044@gmail.com',
-  'gmaina424@gmail.com',
-];
-
 function resolveSafeNext(
   rawNext: string | null | undefined,
   rawRedirect: string | null | undefined,
@@ -95,11 +87,12 @@ export async function POST(request: NextRequest) {
     const supaAdmin = getSupabaseAdminClient();
     const { data: profileRow } = await supaAdmin
       .from('profiles')
-      .select('id, email, display_name, role, is_super_admin, assigned_units, disabled, status')
+      .select('id, email, display_name, role, is_super_admin, assigned_units, disabled, status, account_type, approval_status, rejection_reason')
       .eq('id', data.user.id)
       .maybeSingle();
 
-    if (profileRow?.disabled === true || profileRow?.status === 'suspended') {
+    const isPrimary = data.user.id === PRIMARY_SUPER_ADMIN_ID;
+    if (profileRow?.disabled === true || ['suspended', 'deactivated', 'deleted'].includes(String(profileRow?.status || ''))) {
       await supabase.auth.signOut().catch(() => undefined);
       return NextResponse.json(
         { error: 'This account has been suspended. Please contact an administrator.' },
@@ -107,8 +100,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const isRoot = ROOT_ADMINS.includes(email) || profileRow?.is_super_admin === true;
-    const upperRole = String(profileRow?.role || (isRoot ? 'ADMIN' : 'CLIENT')).toUpperCase();
+    const approvalStatus = String(profileRow?.approval_status || 'legacy').toLowerCase();
+    if (String(profileRow?.account_type || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approvalStatus)) {
+      await supabase.auth.signOut().catch(() => undefined);
+      return NextResponse.json({
+        error: approvalStatus === 'pending'
+          ? 'Your staff account is waiting for Primary Super Admin approval.'
+          : approvalStatus === 'rejected' && profileRow?.rejection_reason
+            ? `Your staff request was rejected: ${profileRow.rejection_reason}`
+            : 'This staff account is not approved. Please contact the Primary Super Admin.',
+        code: approvalStatus === 'pending' ? 'ACCOUNT_PENDING_APPROVAL' : 'ACCOUNT_NOT_APPROVED',
+      }, { status: 403 });
+    }
+
+    const isSuper = isPrimary || (profileRow?.role === 'SUPER_ADMIN' && profileRow?.is_super_admin === true);
+    const upperRole = String(profileRow?.role || (isPrimary ? 'SUPER_ADMIN' : 'CLIENT')).toUpperCase();
     const displayName =
       profileRow?.display_name ||
       data.user.user_metadata?.display_name ||
@@ -116,7 +122,7 @@ export async function POST(request: NextRequest) {
       email.split('@')[0] ||
       'Urban Member';
 
-    if (!profileRow && !isRoot) {
+    if (!profileRow && !isPrimary) {
       const { error: insertError } = await supaAdmin.from('profiles').insert({
         id: data.user.id,
         uid: data.user.id,
@@ -137,11 +143,11 @@ export async function POST(request: NextRequest) {
     const roleHome = getRoleHomeRoute({
       role: upperRole,
       email,
-      isSuperAdmin: isRoot,
+      isSuperAdmin: isSuper,
       assignedUnits: Array.isArray(profileRow?.assigned_units) ? profileRow.assigned_units : undefined,
     });
 
-    const redirectTo = resolveSafeNext(nextParam, redirectParam, upperRole, isRoot, roleHome);
+    const redirectTo = resolveSafeNext(nextParam, redirectParam, upperRole, isSuper, roleHome);
 
     return NextResponse.json({
       ok: true,

@@ -30,6 +30,14 @@ export async function POST(request: NextRequest) {
     const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
     const acceptTerms = body.acceptTerms === true;
     const marketingOptIn = body.marketingOptIn === true;
+    const requestsStaff = body.accountType === 'STAFF';
+    const requestedRole = String(body.requestedRole || '').trim().toUpperCase();
+    const requestedUnits: string[] = Array.isArray(body.requestedUnits) ? [...new Set<string>((body.requestedUnits as unknown[]).map((unit) => String(unit).toUpperCase()))] : [];
+    const allowedRoles = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN'];
+    const allowedUnits = ['LOUNGE', 'STORE', 'CARWASH'];
+    if (requestsStaff && (!allowedRoles.includes(requestedRole) || requestedUnits.length === 0 || requestedUnits.some((unit: string) => !allowedUnits.includes(unit)))) {
+      return NextResponse.json({ error: 'Select a valid requested staff role and at least one business unit.' }, { status: 400 });
+    }
 
     if (!fullName || fullName.length < 2 || fullName.length > 100) {
       return NextResponse.json(
@@ -143,6 +151,11 @@ export async function POST(request: NextRequest) {
       await supaAdmin
         .from('profiles')
         .update({
+          ...(requestsStaff ? {
+            role: 'CLIENT', account_type: 'STAFF', is_super_admin: false, approval_status: 'pending',
+            requested_role: requestedRole, requested_units: requestedUnits, assigned_units: [], status: 'active', disabled: false,
+            approval_requested_at: new Date().toISOString(),
+          } : {}),
           display_name: displayName,
           terms_accepted_at: now,
           terms_version: TERMS_VERSION,
@@ -168,10 +181,21 @@ export async function POST(request: NextRequest) {
         marketing_consent: marketingOptIn,
         ...(marketingOptIn ? { marketing_consent_updated_at: now, marketing_consent_source: 'signup' } : {}),
         created_at_ms: now,
+        ...(requestsStaff ? {
+          account_type: 'STAFF', approval_status: 'pending', requested_role: requestedRole,
+          requested_units: requestedUnits, assigned_units: [], approval_requested_at: new Date().toISOString(),
+        } : {}),
       });
     }
 
-    const redirectTo = getRoleHomeRoute({ role: resolvedRole, email });
+    if (requestsStaff) {
+      await supaAdmin.from('staff_account_audit').insert({
+        actor_user_id: activeUser.id, target_user_id: activeUser.id, action: 'REQUESTED',
+        previous_state: {}, new_state: { requested_role: requestedRole, requested_units: requestedUnits, approval_status: 'pending' }, module: 'staff',
+      });
+    }
+
+    const redirectTo = requestsStaff ? '/' : getRoleHomeRoute({ role: resolvedRole, email });
 
     return NextResponse.json(
       {
@@ -180,8 +204,10 @@ export async function POST(request: NextRequest) {
           id: activeUser.id,
           email: activeUser.email || email,
           displayName,
+          ...(requestsStaff ? { approvalStatus: 'pending' } : {}),
         },
         redirectTo,
+        ...(requestsStaff ? { message: 'Your staff access request is pending Primary Super Admin review.' } : {}),
       },
       { status: 201 }
     );

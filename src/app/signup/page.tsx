@@ -50,6 +50,9 @@ export default function SignUpPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [requestsStaff, setRequestsStaff] = useState(false);
+  const [requestedRole, setRequestedRole] = useState('ATTENDANT');
+  const [requestedUnits, setRequestedUnits] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
@@ -141,6 +144,8 @@ export default function SignUpPage() {
           confirmPassword,
           acceptTerms,
           marketingOptIn,
+          accountType: requestsStaff ? 'STAFF' : 'CLIENT',
+          ...(requestsStaff ? { requestedRole, requestedUnits } : {}),
         }),
       });
 
@@ -156,10 +161,10 @@ export default function SignUpPage() {
       const supabase = getSupabaseBrowserClient();
       await supabase.auth.getSession();
 
-      setFormSuccess('Your account is ready! Redirecting…');
+      setFormSuccess(payload.approvalStatus === 'pending' ? 'Your staff access request is pending approval. Redirecting…' : 'Your account is ready! Redirecting…');
       toast({
         title: 'Welcome to Urban Express',
-        description: 'Your account is ready and you are signed in.',
+        description: payload.message || 'Your account is ready and you are signed in.',
       });
 
       router.replace(payload.redirectTo || '/');
@@ -326,10 +331,27 @@ export default function SignUpPage() {
               </label>
             </div>
 
+            <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+              <label className="flex items-start gap-3 text-xs leading-relaxed font-semibold text-zinc-700">
+                <input type="checkbox" checked={requestsStaff} onChange={(event) => setRequestsStaff(event.target.checked)} className="mt-0.5 accent-primary" />
+                Request staff access (requires approval before POS or staff tools are available)
+              </label>
+              {requestsStaff && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="text-[10px] font-bold uppercase tracking-wide text-zinc-600">Requested role
+                  <select value={requestedRole} onChange={(event) => setRequestedRole(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm normal-case">
+                    {['ADMIN','MANAGER','SUPERVISOR','CASHIER','STOREKEEPER','ATTENDANT','KITCHEN'].map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </label>
+                <fieldset className="text-[10px] font-bold uppercase tracking-wide text-zinc-600"><legend>Requested units</legend>
+                  <div className="mt-2 flex flex-wrap gap-3">{[['LOUNGE','Lounge'],['STORE','Store'],['CARWASH','Carwash']].map(([value,label]) => <label key={value} className="inline-flex items-center gap-1.5 normal-case"><input type="checkbox" checked={requestedUnits.includes(value)} onChange={(event) => setRequestedUnits((current) => event.target.checked ? [...current, value] : current.filter((unit) => unit !== value))} />{label}</label>)}</div>
+                </fieldset>
+              </div>}
+            </div>
+
             <Button
               type="button"
               onClick={handleGoogleSignUp}
-              disabled={isSubmitting || !acceptTerms}
+              disabled={isSubmitting || !acceptTerms || requestsStaff}
               variant="outline"
               className="w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest gap-3 border-zinc-200 shadow-sm hover:bg-zinc-50 transition-all focus-visible:ring-2 focus-visible:ring-primary"
             >
@@ -341,6 +363,7 @@ export default function SignUpPage() {
               </svg>
               Continue with Google
             </Button>
+            {requestsStaff && <p className="text-center text-[10px] text-zinc-500">Use email signup to submit a staff access request.</p>}
 
             <div className="flex items-center gap-4 py-1">
               <div className="h-px bg-zinc-200 flex-1" />

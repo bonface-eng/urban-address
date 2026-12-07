@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as admin from '@/lib/db/admin';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
-import { createPinHash, verifyPinHash, ROOT_ADMIN_EMAILS } from '@/lib/admin-auth';
+import { createPinHash, verifyPinHash } from '@/lib/admin-auth';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 import { notifyTelegramOperations } from '@/lib/telegram/notifications';
 
 export const runtime = 'nodejs';
@@ -29,7 +30,10 @@ async function authenticatedStaff(request: NextRequest) {
   const profile = profileSnap.data() || {};
   if (profile.disabled === true) throw new Error('ACCOUNT_DISABLED');
 
-  const role = String(profile.role || (ROOT_ADMIN_EMAILS.includes(email) ? 'ADMIN' : '')).toUpperCase();
+  const approval = String(profile.approvalStatus || 'legacy').toLowerCase();
+  if (profile.status && profile.status !== 'active' || profile.disabled === true) throw new Error('ACCOUNT_DISABLED');
+  if (String(profile.accountType || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approval)) throw new Error('ACCOUNT_NOT_APPROVED');
+  const role = decoded.uid === PRIMARY_SUPER_ADMIN_ID ? 'ADMIN' : String(profile.role || '').toUpperCase();
   if (!STAFF_ROLES.has(role)) throw new Error('STAFF_REQUIRED');
 
   return { uid: decoded.uid, email, role, profile, db, supaAdmin };

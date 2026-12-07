@@ -48,13 +48,22 @@ export interface UserProfile {
   mustChangePassword?: boolean;
   isSuperAdmin?: boolean;
   disabled?: boolean;
-  status?: 'active' | 'suspended' | 'deleted';
+  status?: 'active' | 'suspended' | 'deactivated' | 'deleted';
   suspendedAt?: string;
   suspendedBy?: string;
   suspendedReason?: string;
   deletedAt?: string;
   hasPin?: boolean;
   accountType?: 'STAFF' | 'CLIENT';
+  approvalStatus?: 'legacy' | 'pending' | 'approved' | 'rejected';
+  requestedRole?: UserRole | null;
+  requestedUnits?: BusinessUnit[];
+  approvalRequestedAt?: string | null;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  rejectedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectionReason?: string | null;
   pin?: string; // 4-digit security code
   baseSalary?: number;
   loyaltyPoints?: number;

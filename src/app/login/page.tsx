@@ -24,17 +24,9 @@ import { getRoleHomeRoute } from '@/lib/role-routing';
 import { notifyTelegramClientEvent, notifyTelegramFailedSignIn } from '@/lib/telegram/client-events';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 import { cn } from '@/lib/utils';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const ROOT_ADMINS = [
-  'gackstoneb@gmail.com',
-  'bonfacewana3072@gmail.com',
-  'urbanautoexpressnakuru@gmail.com',
-  'urbanaautoexpressnakuru@gmail.com',
-  'samuelkarani044@gmail.com',
-  'gmaina424@gmail.com',
-];
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -53,7 +45,7 @@ export default function LoginPage() {
 
   const getPostLoginDestination = (prof?: Partial<UserProfile> | null, fallbackEmail?: string | null) => {
     const normalizedEmail = String(prof?.email || fallbackEmail || '').trim().toLowerCase();
-    const isRoot = ROOT_ADMINS.includes(normalizedEmail) || prof?.isSuperAdmin === true;
+    const isRoot = prof?.uid === PRIMARY_SUPER_ADMIN_ID || prof?.isSuperAdmin === true;
     const upperRole = String(prof?.role || (isRoot ? 'ADMIN' : 'CLIENT')).toUpperCase();
     const roleHome = getRoleHomeRoute({
       role: upperRole,

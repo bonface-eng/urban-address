@@ -4,13 +4,16 @@ import React, { createContext, useContext, useMemo, useState, useEffect } from '
 import { doc } from '@/lib/db';
 import { useDb, useUser, useDoc } from '@/lib/data';
 import { UserProfile, UserRole } from '@/lib/types';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 interface ProfileContextType {
   profile: UserProfile | null;
   loading: boolean;
   role: UserRole | null;
   isEmployee: boolean;
+  isAdmin: boolean;
   isSuperAdmin: boolean;
+  isPrimarySuperAdmin: boolean;
   /** True when the signed-in user holds the KITCHEN role (KDS access). */
   isKitchen: boolean;
 }
@@ -36,80 +39,51 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     return doc(firestore, 'users', user.uid);
   }, [firestore, user?.uid]);
 
-  const adminDocRef = useMemo(() => {
-    if (!firestore || !user?.email) return null;
-    return doc(firestore, 'admins', user.email.toLowerCase().trim());
-  }, [firestore, user?.email]);
-
   const { data: firestoreProfile, loading: profileLoading } = useDoc<UserProfile>(userDocRef);
-  const { data: adminWhitelist, loading: adminLoading } = useDoc<any>(adminDocRef);
-
-  // Identity Resolution Logic (Root Whitelist)
-  const envStatus = useMemo(() => {
-    if (!user?.email) return null;
-    const email = user.email.toLowerCase().trim();
-    
-    const rootAdmins = [
-      'gackstoneb@gmail.com',
-      'bonfacewana3072@gmail.com',
-      'urbanautoexpressnakuru@gmail.com',
-      'urbanaautoexpressnakuru@gmail.com',
-      'samuelkarani044@gmail.com',
-      'gmaina424@gmail.com'
-    ];
-
-    if (rootAdmins.includes(email)) return { role: 'ADMIN' as UserRole };
-    return null;
-  }, [user?.email]);
-
-  const isDisabled = Boolean(firestoreProfile?.disabled);
-
-  // Master Admin Bypass: True if root email OR in /admins collection OR profile role is ADMIN / SUPER_ADMIN / isSuperAdmin
+  const isPrimarySuperAdmin = user?.uid === PRIMARY_SUPER_ADMIN_ID;
+  const approvalStatus = firestoreProfile?.approvalStatus || 'legacy';
+  const approvalAllowsAccess = approvalStatus === 'approved' || approvalStatus === 'legacy';
+  const isDisabled = Boolean(firestoreProfile?.disabled) || ['suspended', 'deactivated', 'deleted'].includes(firestoreProfile?.status || '');
   const isSuperAdmin = useMemo(() =>
-    !isDisabled && (
-      envStatus?.role === 'ADMIN' ||
-      !!adminWhitelist ||
-      firestoreProfile?.isSuperAdmin === true ||
-      firestoreProfile?.role === 'ADMIN' ||
-      firestoreProfile?.role === 'SUPER_ADMIN'
+    !isDisabled && approvalAllowsAccess && (
+      isPrimarySuperAdmin ||
+      (firestoreProfile?.role === 'SUPER_ADMIN' && firestoreProfile.isSuperAdmin === true)
     ),
-  [isDisabled, envStatus, adminWhitelist, firestoreProfile]);
+  [isDisabled, approvalAllowsAccess, isPrimarySuperAdmin, firestoreProfile]);
+  const isAdmin = !isDisabled && approvalAllowsAccess && (isSuperAdmin || firestoreProfile?.role === 'ADMIN');
 
   // Employee Guard: True if any active staff role is detected or Super Admin
   const isEmployee = useMemo(() =>
     !isDisabled && Boolean(
-      isSuperAdmin ||
-      (firestoreProfile?.role && firestoreProfile.role !== 'CLIENT' && firestoreProfile.role !== undefined)
+      (firestoreProfile?.accountType === 'STAFF' && firestoreProfile.role !== 'CLIENT' && approvalAllowsAccess)
     ),
-  [isDisabled, isSuperAdmin, firestoreProfile]);
+  [isDisabled, firestoreProfile, approvalAllowsAccess]);
 
   /**
    * Final Role Name Resolution
    */
   const resolvedRole = useMemo(() => {
-    if (!user || isDisabled) return null;
-    if (isSuperAdmin) return 'ADMIN';
+    if (!user || isDisabled || (firestoreProfile?.accountType === 'STAFF' && !approvalAllowsAccess)) return null;
+    if (isPrimarySuperAdmin) return 'SUPER_ADMIN';
     if (firestoreProfile?.role) return firestoreProfile.role;
     return authLoading ? null : 'CLIENT';
-  }, [user, isDisabled, firestoreProfile, isSuperAdmin, authLoading]);
+  }, [user, isDisabled, firestoreProfile, isPrimarySuperAdmin, approvalAllowsAccess, authLoading]);
 
   // Kitchen Guard: True when role is explicitly KITCHEN (KDS-only access)
-  const isKitchen = useMemo(() =>
-    firestoreProfile?.role === 'KITCHEN' && !isSuperAdmin,
-  [firestoreProfile, isSuperAdmin]);
+  const isKitchen = useMemo(() => firestoreProfile?.role === 'KITCHEN' && isEmployee, [firestoreProfile, isEmployee]);
 
   const value = useMemo(() => ({
     profile: firestoreProfile || null,
     // Once a user profile role is known, the staff workspace can render without
     // waiting for the secondary admin-whitelist lookup. That lookup still runs
-    // and can elevate a whitelisted account when its snapshot arrives. If the
-    // profile is missing, keep waiting so whitelist-only administrators resolve safely.
-    loading: authLoading || profileLoading || (!envStatus && !firestoreProfile?.role && adminLoading) || !mounted,
+    loading: authLoading || profileLoading || !mounted,
     role: resolvedRole,
     isEmployee,
+    isAdmin,
     isSuperAdmin,
+    isPrimarySuperAdmin,
     isKitchen
-  }), [firestoreProfile, authLoading, profileLoading, adminLoading, mounted, resolvedRole, isEmployee, isSuperAdmin, isKitchen]);
+  }), [firestoreProfile, authLoading, profileLoading, mounted, resolvedRole, isEmployee, isAdmin, isSuperAdmin, isPrimarySuperAdmin, isKitchen]);
 
   return React.createElement(ProfileContext.Provider, { value }, children);
 }

@@ -5,6 +5,7 @@ import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { bot } from '@/lib/telegram/bot';
 import { Markup } from 'telegraf';
 import { logger } from '@/lib/logger';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,14 +82,14 @@ export async function POST(request: NextRequest) {
     uid = decoded.uid;
     const profile = await db.collection('users').doc(uid).get();
     const profileData = profile.data() || {};
+    const approvalStatus = String(profileData.approvalStatus || 'legacy').toLowerCase();
+    const accountType = String(profileData.accountType || '').toUpperCase();
+    if (profileData.disabled === true || (profileData.status && profileData.status !== 'active') || (accountType === 'STAFF' && !['approved', 'legacy'].includes(approvalStatus))) return NextResponse.json({ error: 'Active account approval is required.' }, { status: 403 });
     actor = clean(profileData.displayName || decoded.name || decoded.email || uid, 80);
     const sensitiveTypes: EventType[] = ['PAYMENT_FAILED','PAYMENT_RECONCILIATION','REFUND','EXPENSE_DECIDED','ADMIN_CRUD','ACCESS_CHANGE','EMPLOYEE_CREATED','EMPLOYEE_ROLE_CHANGED','SUSPICIOUS_ACTIVITY'];
     if (sensitiveTypes.includes(type)) {
-      const email = String(decoded.email || '').toLowerCase().trim();
-      const adminRecord = email ? await db.collection('admins').doc(email).get() : null;
       const role = String(profileData.role || '').toUpperCase();
-      const rootAdmins = ['gackstoneb@gmail.com','bonfacewana3072@gmail.com','urbanautoexpressnakuru@gmail.com','urbanaautoexpressnakuru@gmail.com','samuelkarani044@gmail.com','gmaina424@gmail.com'];
-      const privileged = ['ADMIN','OWNER','SUPER_ADMIN','MANAGER'].includes(role) || !!adminRecord?.exists || rootAdmins.includes(email);
+      const privileged = uid === PRIMARY_SUPER_ADMIN_ID || ['ADMIN','SUPER_ADMIN','MANAGER'].includes(role);
       if (!privileged) return NextResponse.json({ error: 'Administrator authorization required for this event.' }, { status: 403 });
     }
     if (type === 'EXPENSE_CREATED') {

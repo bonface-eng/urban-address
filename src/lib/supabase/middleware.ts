@@ -71,6 +71,7 @@ export async function updateSupabaseSession(request: NextRequest) {
   } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
 
   const { pathname } = request.nextUrl;
+  let protectedProfile: { role?: string; is_super_admin?: boolean; assigned_units?: string[]; account_type?: string; approval_status?: string; disabled?: boolean; status?: string } | null = null;
   if (!user && isProtected(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
@@ -93,16 +94,39 @@ export async function updateSupabaseSession(request: NextRequest) {
       supabaseResponse.cookies.getAll().forEach((c) => redirect.cookies.set(c));
       return redirect;
     }
+
+    const { data: profileRow } = await supabase.from('profiles')
+      .select('role, is_super_admin, assigned_units, account_type, approval_status, disabled, status')
+      .eq('id', user.id).maybeSingle();
+    protectedProfile = profileRow;
+    const approval = String(profileRow?.approval_status || 'legacy').toLowerCase();
+    const accountDisabled = profileRow?.disabled === true || ['suspended', 'deactivated', 'deleted'].includes(String(profileRow?.status || ''));
+    const staffNotApproved = String(profileRow?.account_type || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approval);
+    if (accountDisabled || staffNotApproved) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/login';
+      url.search = '';
+      url.searchParams.set('error', staffNotApproved ? 'pending-approval' : 'suspended');
+      const redirect = NextResponse.redirect(url);
+      supabaseResponse.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+      return redirect;
+    }
   }
 
   if (user && isAuthRoute(pathname)) {
     const isBanned = user.banned_until && new Date(user.banned_until) > new Date();
     if (!isBanned) {
-      const { data: profileRow } = await supabase
+      const { data: authProfileRow } = await supabase
         .from('profiles')
-        .select('role, is_super_admin, assigned_units')
+        .select('role, is_super_admin, assigned_units, account_type, approval_status, disabled, status')
         .eq('id', user.id)
         .maybeSingle();
+      const profileRow = authProfileRow || protectedProfile;
+      const approval = String(profileRow?.approval_status || 'legacy').toLowerCase();
+      const blockedStaff = String(profileRow?.account_type || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approval);
+      if (profileRow?.disabled === true || ['suspended', 'deactivated', 'deleted'].includes(String(profileRow?.status || '')) || blockedStaff) {
+        return supabaseResponse;
+      }
 
       const targetPath = getRoleHomeRoute({
         role: profileRow?.role,

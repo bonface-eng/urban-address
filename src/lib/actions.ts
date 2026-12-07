@@ -9,8 +9,8 @@ import {
   verifyAdminCaller,
   createPinHash,
   VALID_STAFF_ROLES,
-  ROOT_ADMIN_EMAILS,
 } from '@/lib/admin-auth';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 async function fileToBuffer(file: File): Promise<Buffer> {
   if (typeof file.arrayBuffer === 'function') {
@@ -41,6 +41,17 @@ function isR2Configured(): boolean {
     secretAccessKey !== '[SENSITIVE]' &&
     endpoint
   );
+}
+
+async function writeStaffAccountAudit(actorUserId: string, targetUserId: string, action: string, previousState: Record<string, unknown>, newState: Record<string, unknown>) {
+  try {
+    await getSupabaseAdminClient().from('staff_account_audit').insert({
+      actor_user_id: actorUserId, target_user_id: targetUserId, action,
+      previous_state: previousState, new_state: newState, module: 'staff',
+    });
+  } catch {
+    // Do not break account operations if audit storage is temporarily unavailable.
+  }
 }
 
 function getR2Client() {
@@ -79,18 +90,17 @@ async function authorizeStaffUpload(idToken?: string | null): Promise<void> {
     email = String(data.user.email || '').trim().toLowerCase();
   }
 
-  if (ROOT_ADMIN_EMAILS.includes(email)) return;
-
-  const [{ data: profileRow }, { data: adminRow }] = await Promise.all([
-    supaAdmin.from('profiles').select('role, is_super_admin, disabled').eq('id', uid).maybeSingle(),
-    email ? supaAdmin.from('admins').select('email').ilike('email', email).maybeSingle() : Promise.resolve({ data: null }),
-  ]);
-
-  if (profileRow?.disabled === true) throw new Error('ACCOUNT_DISABLED');
-  if (adminRow?.email || profileRow?.is_super_admin === true) return;
-
+  const { data: profileRow } = await supaAdmin.from('profiles')
+    .select('id, role, account_type, approval_status, status, disabled, is_super_admin')
+    .or(`id.eq.${uid},uid.eq.${uid}`).maybeSingle();
   const role = String(profileRow?.role || '').toUpperCase();
-  if (!role) throw new Error('UPLOAD_AUTH_REQUIRED');
+  const approved = ['approved', 'legacy'].includes(String(profileRow?.approval_status || 'legacy').toLowerCase());
+  if (profileRow?.disabled || !['active', null, undefined].includes(profileRow?.status) || !approved) {
+    throw new Error('ACCOUNT_DISABLED');
+  }
+  if (profileRow?.id === PRIMARY_SUPER_ADMIN_ID || profileRow?.is_super_admin === true ||
+    (profileRow?.account_type === 'STAFF' && role !== 'CLIENT')) return;
+  throw new Error('UPLOAD_AUTH_REQUIRED');
 }
 
 /**
@@ -502,16 +512,17 @@ export async function adminCreateUser(data: {
     if (!VALID_STAFF_ROLES.includes(upperRole as any) && upperRole !== 'CLIENT') {
       return { success: false, message: `Select a valid role (${VALID_STAFF_ROLES.join(', ')}).` };
     }
-    if (upperRole === 'SUPER_ADMIN' && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can create a Super Administrator account.' };
+    if (upperRole !== 'CLIENT' && (!Array.isArray(data.assignedUnits) || data.assignedUnits.length === 0)) {
+      return { success: false, message: 'Assign at least one business unit for this staff request.' };
+    }
+    if (['ADMIN', 'SUPER_ADMIN'].includes(upperRole) && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can request an administrator account.' };
     }
     if (rawPin && !/^\d{4}$/.test(rawPin)) {
       return { success: false, message: 'Optional terminal PIN must be exactly 4 digits.' };
     }
 
     const supaAdmin = getSupabaseAdminClient();
-    const isSuper = upperRole === 'SUPER_ADMIN';
-
     const { data: created, error: createErr } = await supaAdmin.auth.admin.createUser({
       email: normalizedEmail,
       password: data.password,
@@ -519,10 +530,6 @@ export async function adminCreateUser(data: {
       user_metadata: {
         display_name: displayName,
         full_name: displayName,
-      },
-      app_metadata: {
-        role: upperRole,
-        super_admin: isSuper,
       },
     });
 
@@ -546,14 +553,18 @@ export async function adminCreateUser(data: {
         firebase_id: uid,
         email: normalizedEmail,
         display_name: displayName,
-        role: upperRole,
+        role: 'CLIENT',
         account_type: upperRole === 'CLIENT' ? 'CLIENT' : 'STAFF',
-        is_super_admin: isSuper,
+        is_super_admin: false,
+        approval_status: upperRole === 'CLIENT' ? 'approved' : 'pending',
+        requested_role: upperRole === 'CLIENT' ? null : upperRole,
+        requested_units: upperRole === 'CLIENT' ? [] : (Array.isArray(data.assignedUnits) ? data.assignedUnits : []),
+        approval_requested_at: upperRole === 'CLIENT' ? null : new Date().toISOString(),
         status: 'active',
         disabled: false,
         has_pin: Boolean(rawPin),
-        assigned_units: Array.isArray(data.assignedUnits) ? data.assignedUnits : [],
-        station_authorizations: Array.isArray(data.assignedUnits) ? data.assignedUnits : [],
+        assigned_units: [],
+        station_authorizations: [],
         branch_ids: branchIds,
         branch_id: activeBranchId,
         active_branch_id: activeBranchId,
@@ -572,11 +583,11 @@ export async function adminCreateUser(data: {
       return { success: false, message: `Profile setup failed: ${upsertErr.message}` };
     }
 
-    if (upperRole === 'ADMIN' || upperRole === 'SUPER_ADMIN') {
+    if (caller.isPrimarySuperAdmin && (upperRole === 'ADMIN' || upperRole === 'SUPER_ADMIN')) {
       await supaAdmin
         .from('admins')
         .upsert(
-          { email: normalizedEmail, firebase_id: normalizedEmail, is_root: isSuper, added_by: caller.email },
+          { email: normalizedEmail, firebase_id: normalizedEmail, is_root: false, added_by: caller.uid },
           { onConflict: 'email' }
         );
     }
@@ -587,6 +598,13 @@ export async function adminCreateUser(data: {
         { uid, pin_salt: salt, pin_hash: hash, updated_at: new Date().toISOString() },
         { onConflict: 'uid' }
       );
+    }
+
+    if (upperRole !== 'CLIENT') {
+      await supaAdmin.from('staff_account_audit').insert({
+        actor_user_id: caller.uid, target_user_id: uid, action: 'REQUESTED', previous_state: {},
+        new_state: { requested_role: upperRole, requested_units: Array.isArray(data.assignedUnits) ? data.assignedUnits : [], approval_status: 'pending' }, module: 'staff',
+      });
     }
 
     try {
@@ -600,6 +618,36 @@ export async function adminCreateUser(data: {
     } catch {}
 
     return { success: true, uid };
+  } catch (error: any) {
+    return { success: false, message: mapAdminAuthError(error) };
+  }
+}
+
+export async function decideStaffAccess(data: {
+  targetUserId: string;
+  approve: boolean;
+  finalRole?: string;
+  finalUnits?: string[];
+  reason?: string;
+}): Promise<{ success: boolean; message?: string }> {
+  try {
+    const caller = await verifyAdminCaller();
+    if (!caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can decide staff access requests.' };
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.targetUserId)) {
+      return { success: false, message: 'Invalid staff account reference.' };
+    }
+    const supabase = await createSupabaseServerClient();
+    const { data: result, error } = await supabase.rpc('decide_staff_access', {
+      target_user_id: data.targetUserId,
+      approve: data.approve,
+      final_role: data.approve ? String(data.finalRole || '').toUpperCase() : null,
+      final_units: data.approve ? (data.finalUnits || []) : null,
+      decision_reason: data.approve ? null : String(data.reason || '').trim(),
+    });
+    if (error) return { success: false, message: error.message };
+    return result?.ok ? { success: true } : { success: false, message: 'The staff request could not be updated.' };
   } catch (error: any) {
     return { success: false, message: mapAdminAuthError(error) };
   }
@@ -637,7 +685,8 @@ export async function adminUpdateStaff(data: {
 
     const supaId = existingProfile?.id || data.uid;
     const targetEmail = String(existingProfile?.email || '').toLowerCase();
-    const targetIsSuperAdmin = existingProfile?.is_super_admin === true || existingProfile?.role === 'SUPER_ADMIN' || targetEmail === 'gackstoneb@gmail.com';
+    const targetRole = String(existingProfile?.role || '').toUpperCase();
+    const targetIsSuperAdmin = existingProfile?.is_super_admin === true || targetRole === 'SUPER_ADMIN';
 
     // Self-role protection
     if (caller.uid === supaId && upperRole !== existingProfile?.role) {
@@ -645,16 +694,16 @@ export async function adminUpdateStaff(data: {
     }
 
     // Protection for Super Admin targets
-    if (targetIsSuperAdmin && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can modify a Super Administrator profile.' };
+    if (supaId === PRIMARY_SUPER_ADMIN_ID) {
+      return { success: false, message: 'The Primary Super Admin profile and privileges are protected.' };
     }
-    if (targetEmail === 'gackstoneb@gmail.com' && upperRole !== 'SUPER_ADMIN') {
-      return { success: false, message: 'The primary Super Administrator account role cannot be changed.' };
+    if ((targetIsSuperAdmin || targetRole === 'ADMIN') && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can modify an administrator profile.' };
     }
 
     // Role assignment hierarchy
-    if (upperRole === 'SUPER_ADMIN' && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can promote an account to Super Administrator.' };
+    if (['ADMIN', 'SUPER_ADMIN'].includes(upperRole) && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can assign administrator roles.' };
     }
 
     const isTargetSuper = upperRole === 'SUPER_ADMIN';
@@ -663,10 +712,6 @@ export async function adminUpdateStaff(data: {
       user_metadata: {
         display_name: data.displayName.trim(),
         full_name: data.displayName.trim(),
-      },
-      app_metadata: {
-        role: upperRole,
-        super_admin: isTargetSuper,
       },
     });
 
@@ -689,7 +734,7 @@ export async function adminUpdateStaff(data: {
       active_branch_id: activeBranchId,
       base_salary: Number(data.baseSalary) || 0,
       mpesa_number: data.mpesaNumber || null,
-      updated_by: caller.email,
+      updated_by: caller.uid,
       updated_at_ms: Date.now(),
     };
     if (rawPin) patch.has_pin = true;
@@ -705,7 +750,7 @@ export async function adminUpdateStaff(data: {
             { email: targetEmail, firebase_id: targetEmail, is_root: isTargetSuper, added_by: caller.email },
             { onConflict: 'email' }
           );
-      } else if (!ROOT_ADMIN_EMAILS.includes(targetEmail)) {
+      } else {
         await supaAdmin.from('admins').delete().ilike('email', targetEmail);
       }
     }
@@ -758,11 +803,11 @@ export async function adminSuspendUser(uid: string, reason?: string, idToken?: s
     if (caller.uid === supaId) {
       return { success: false, message: 'You cannot suspend your own account.' };
     }
-    if (targetEmail === 'gackstoneb@gmail.com') {
+    if (supaId === PRIMARY_SUPER_ADMIN_ID) {
       return { success: false, message: 'The primary Super Administrator account cannot be suspended.' };
     }
-    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.is_super_admin) && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can suspend a Super Administrator.' };
+    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can suspend an administrator.' };
     }
 
     // Ensure at least one active admin remains in the system
@@ -835,8 +880,11 @@ export async function adminReactivateUser(uid: string, idToken?: string) {
     const supaId = existingProfile?.id || uid;
     const targetEmail = String(existingProfile?.email || '').toLowerCase();
 
-    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.is_super_admin) && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can reactivate a Super Administrator.' };
+    if (supaId === PRIMARY_SUPER_ADMIN_ID) {
+      return { success: false, message: 'The Primary Super Admin account cannot be suspended or deactivated.' };
+    }
+    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can reactivate an administrator.' };
     }
 
     // Unban in Supabase Auth
@@ -914,11 +962,11 @@ export async function adminDeleteUser(
     if (caller.uid === supaId) {
       return { success: false, message: 'You cannot delete your own active administrator account.' };
     }
-    if (targetEmail === 'gackstoneb@gmail.com' || targetEmail === 'bonfacewana3072@gmail.com') {
+    if (supaId === PRIMARY_SUPER_ADMIN_ID) {
       return { success: false, message: 'Protected primary administrator accounts cannot be deleted.' };
     }
-    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.is_super_admin) && !caller.isSuperAdmin) {
-      return { success: false, message: 'Only Super Administrators can delete a Super Administrator.' };
+    if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can delete an administrator.' };
     }
 
     if (options.confirmEmail && options.confirmEmail.trim().toLowerCase() !== targetEmail) {
@@ -941,7 +989,7 @@ export async function adminDeleteUser(
       await supaAdmin.auth.admin.updateUserById(supaId, { ban_duration: '876000h' });
       await supaAdmin.from('staff_pins').delete().eq('uid', supaId);
       await supaAdmin.from('terminal_device_staff').delete().eq('uid', supaId);
-      if (targetEmail && !ROOT_ADMIN_EMAILS.includes(targetEmail)) {
+      if (targetEmail) {
         await supaAdmin.from('admins').delete().ilike('email', targetEmail);
       }
 
@@ -976,7 +1024,7 @@ export async function adminDeleteUser(
     // No historical records -> Hard delete
     await supaAdmin.from('staff_pins').delete().eq('uid', supaId);
     await supaAdmin.from('terminal_device_staff').delete().eq('uid', supaId);
-    if (targetEmail && !ROOT_ADMIN_EMAILS.includes(targetEmail)) {
+      if (targetEmail) {
       await supaAdmin.from('admins').delete().ilike('email', targetEmail);
     }
     await supaAdmin.from('profiles').delete().eq('id', supaId);
@@ -1016,9 +1064,10 @@ export async function adminResetUserPassword(uid: string, pass: string, idToken?
     const supaId = existingProfile?.id || uid;
     const targetEmail = String(existingProfile?.email || '').toLowerCase();
 
-    if (targetEmail === 'gackstoneb@gmail.com' && !caller.isSuperAdmin && caller.uid !== supaId) {
+    if (supaId === PRIMARY_SUPER_ADMIN_ID && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only Super Administrators can reset the primary Super Administrator password.' };
     }
+    if (supaId === PRIMARY_SUPER_ADMIN_ID) return { success: false, message: 'The Primary Super Admin must reset their own password through the secure sign-in recovery flow.' };
 
     const { error } = await supaAdmin.auth.admin.updateUserById(supaId, {
       password: pass,
@@ -1078,6 +1127,9 @@ export async function adminUpdateRolePermission(
 ) {
   try {
     const caller = await verifyAdminCaller(data.idToken);
+    if (!caller.isPrimarySuperAdmin) {
+      return { success: false, message: 'Only the Primary Super Admin can change the permission matrix.' };
+    }
     const supaAdmin = getSupabaseAdminClient();
     const upperRoleId = String(data.roleId).trim().toUpperCase();
     const permId = String(data.permissionId).trim();

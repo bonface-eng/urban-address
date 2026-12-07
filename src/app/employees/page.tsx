@@ -52,7 +52,9 @@ import {
   adminSuspendUser,
   adminReactivateUser,
   adminDeleteUser,
+  decideStaffAccess,
 } from '@/lib/actions';
+import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
 
 const ALL_STAFF_ROLES: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN'];
 const ROLES: UserRole[] = ['ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN'];
@@ -64,7 +66,7 @@ const UNITS: { label: string; value: BusinessUnit }[] = [
 
 export default function StaffDirectory() {
   const firestore = useDb();
-  const { profile, isSuperAdmin } = useProfile();
+  const { profile, isSuperAdmin, isPrimarySuperAdmin } = useProfile();
   const [searchTerm, setSearchTerm] = useState('');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -92,6 +94,7 @@ export default function StaffDirectory() {
   const [mpesaNumber, setMpesaNumber] = useState('');
   const [newPasswordReset, setNewPasswordReset] = useState('');
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  const [pendingRoleOverrides, setPendingRoleOverrides] = useState<Record<string, UserRole>>({});
 
   const usersQuery = useMemo(() => {
     if (!firestore) return null;
@@ -105,16 +108,20 @@ export default function StaffDirectory() {
 
   const { data: allUsers, loading } = useCollection<UserProfile>(usersQuery);
   const { data: branches } = useCollection<BusinessBranch>(branchesQuery);
+  const approvalHistoryQuery = useMemo(() => firestore && isPrimarySuperAdmin ? query(collection(firestore, 'staff_account_audit'), orderBy('createdAt', 'desc')) : null, [firestore, isPrimarySuperAdmin]);
+  const { data: approvalHistory } = useCollection<any>(approvalHistoryQuery);
 
   const staffList = useMemo(() => {
     if (!allUsers) return [];
-    return allUsers.filter((u) => u.role !== 'CLIENT' && u.role !== undefined);
+    return allUsers.filter((u) => u.accountType === 'STAFF' && u.approvalStatus !== 'pending' || (u.role !== 'CLIENT' && u.role !== undefined && u.approvalStatus !== 'pending'));
   }, [allUsers]);
 
   const clientList = useMemo(() => {
     if (!allUsers) return [];
-    return allUsers.filter((u) => u.role === 'CLIENT' || u.role === undefined);
+    return allUsers.filter((u) => u.accountType !== 'STAFF' && (u.role === 'CLIENT' || u.role === undefined));
   }, [allUsers]);
+
+  const pendingStaff = useMemo(() => (allUsers || []).filter((u) => u.accountType === 'STAFF' && u.approvalStatus === 'pending'), [allUsers]);
 
   const filteredUsers = useMemo(() => {
     const baseList = activeTab === 'staff' ? staffList : clientList;
@@ -133,6 +140,18 @@ export default function StaffDirectory() {
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [staffList, clientList, searchTerm, activeTab, roleFilter, statusFilter]);
+
+  const handleStaffDecision = async (target: UserProfile, approve: boolean) => {
+    if (!isPrimarySuperAdmin) return;
+    const reason = approve ? null : window.prompt('Reason for rejecting this request:');
+    if (!approve && (!reason || reason.trim().length < 2)) return;
+    const result = await decideStaffAccess({ targetUserId: target.uid, approve, finalRole: target.requestedRole || 'ATTENDANT', finalUnits: target.requestedUnits || [], reason: reason || undefined });
+    if (!result.success) {
+      toast({ variant: 'destructive', title: 'Approval failed', description: result.message });
+      return;
+    }
+    toast({ title: approve ? 'Staff access approved' : 'Request rejected', description: `${target.displayName}'s access state is now ${approve ? 'approved' : 'rejected'}.` });
+  };
 
   const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
   const paginatedUsers = useMemo(() => {
@@ -182,7 +201,7 @@ export default function StaffDirectory() {
 
       setIsAddOpen(false);
       resetForm();
-      toast({ title: 'Staff Account Created', description: `${displayName} can now sign in immediately.` });
+      toast({ title: 'Staff Request Created', description: `${displayName} can sign in after Primary Super Admin approval.` });
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Could not create staff', description: err.message });
     } finally {
@@ -352,8 +371,8 @@ export default function StaffDirectory() {
           ) : (
             list.map((user) => {
               const isSuspended = user.status === 'suspended' || user.disabled === true;
-              const isSuper = user.isSuperAdmin || user.role === 'SUPER_ADMIN' || user.email === 'gackstoneb@gmail.com';
-              const isAdmin = isSuper || user.role === 'ADMIN' || user.email === 'bonfacewana3072@gmail.com';
+              const isSuper = user.uid === PRIMARY_SUPER_ADMIN_ID || user.isSuperAdmin || user.role === 'SUPER_ADMIN';
+              const isAdmin = isSuper || user.role === 'ADMIN';
               return (
                 <article key={user.uid} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
                   <div className="flex min-w-0 items-start gap-3">
@@ -366,7 +385,7 @@ export default function StaffDirectory() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <p className="break-words text-sm font-black uppercase text-zinc-900">{user.displayName}</p>
-                        {user.email === 'gackstoneb@gmail.com' && (
+                        {user.uid === PRIMARY_SUPER_ADMIN_ID && (
                           <span className="text-[9px] bg-purple-100 text-purple-900 font-extrabold px-1.5 py-0.5 rounded">ROOT</span>
                         )}
                       </div>
@@ -433,8 +452,8 @@ export default function StaffDirectory() {
             <TableBody>
               {list.map((user) => {
                 const isSuspended = user.status === 'suspended' || user.disabled === true;
-                const isSuper = user.isSuperAdmin || user.role === 'SUPER_ADMIN' || user.email === 'gackstoneb@gmail.com';
-                const isAdmin = isSuper || user.role === 'ADMIN' || user.email === 'bonfacewana3072@gmail.com';
+                const isSuper = user.uid === PRIMARY_SUPER_ADMIN_ID || user.isSuperAdmin || user.role === 'SUPER_ADMIN';
+                const isAdmin = isSuper || user.role === 'ADMIN';
                 return (
                   <TableRow key={user.uid} className="border-zinc-50 hover:bg-zinc-50/50 transition-colors">
                     <TableCell className="pl-8 py-4">
@@ -448,7 +467,7 @@ export default function StaffDirectory() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <p className="text-sm font-black uppercase text-zinc-900">{user.displayName}</p>
-                            {user.email === 'gackstoneb@gmail.com' && (
+                            {user.uid === PRIMARY_SUPER_ADMIN_ID && (
                               <span className="text-[9px] bg-purple-100 text-purple-900 font-extrabold px-1.5 py-0.5 rounded">ROOT</span>
                             )}
                           </div>
@@ -592,6 +611,9 @@ export default function StaffDirectory() {
             <TabsTrigger value="clients" className="rounded-xl h-full px-6 text-[10px] font-black uppercase tracking-widest flex-1 sm:flex-none">
               Customers
             </TabsTrigger>
+            {isPrimarySuperAdmin && <TabsTrigger value="pending" className="rounded-xl h-full px-6 text-[10px] font-black uppercase tracking-widest flex-1 sm:flex-none">
+              Pending Approval ({pendingStaff.length})
+            </TabsTrigger>}
           </TabsList>
           <div className="flex flex-col sm:flex-row gap-2 flex-1">
             <div className="relative flex-1">
@@ -639,6 +661,19 @@ export default function StaffDirectory() {
         <TabsContent value="staff" className="m-0 px-2">
           {renderUserTable(paginatedUsers)}
         </TabsContent>
+
+        {isPrimarySuperAdmin && <TabsContent value="pending" className="m-0 px-2 space-y-6">
+          <Card className="border border-amber-200 bg-amber-50/40 shadow-sm">
+            <CardContent className="p-4 sm:p-6 space-y-4">
+              <div><h2 className="text-sm font-black uppercase tracking-wide">Staff access requests</h2><p className="mt-1 text-xs text-zinc-600">Requests have no operational access until approved. Choose the final role and review each request.</p></div>
+              {pendingStaff.length === 0 ? <p className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-xs text-zinc-500">No staff requests are waiting for review.</p> : pendingStaff.map((person) => <article key={person.uid} className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0"><p className="font-black text-sm">{person.displayName}</p><p className="text-xs text-zinc-500">{person.email}</p><p className="mt-1 text-[10px] font-bold uppercase text-zinc-600">Requested {person.requestedRole || 'role unspecified'} · {(person.requestedUnits || []).join(', ') || 'No unit selected'}</p><p className="text-[10px] text-zinc-500">Submitted {person.approvalRequestedAt ? new Date(person.approvalRequestedAt).toLocaleString() : 'date unavailable'}</p></div>
+                <div className="flex flex-wrap items-center gap-2"><Select value={pendingRoleOverrides[person.uid] || String(person.requestedRole || 'ATTENDANT')} onValueChange={(value) => setPendingRoleOverrides((current) => ({ ...current, [person.uid]: value as UserRole }))}><SelectTrigger className="h-10 w-40"><SelectValue /></SelectTrigger><SelectContent>{[...ROLES, 'SUPER_ADMIN' as UserRole].map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select><Button onClick={() => void handleStaffDecision({ ...person, requestedRole: pendingRoleOverrides[person.uid] || person.requestedRole }, true)} className="h-10 bg-emerald-700 text-white"><Check className="mr-1 h-4 w-4"/>Approve</Button><Button variant="outline" onClick={() => void handleStaffDecision(person, false)} className="h-10 border-red-200 text-red-700">Reject</Button></div>
+              </article>)}
+            </CardContent>
+          </Card>
+          <Card className="border-zinc-200"><CardContent className="p-4 sm:p-6"><h2 className="mb-3 text-sm font-black uppercase">Approval history</h2>{(approvalHistory || []).length === 0 ? <p className="text-xs text-zinc-500">No approval decisions recorded yet.</p> : <div className="space-y-2">{(approvalHistory || []).slice(0, 30).map((entry: any) => <div key={entry.id} className="flex flex-wrap justify-between gap-2 border-b border-zinc-100 py-2 text-xs"><span className="font-bold">{entry.action} · {entry.module || 'staff'}</span><span className="text-zinc-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleString() : ''}</span></div>)}</div>}</CardContent></Card>
+        </TabsContent>}
         <TabsContent value="clients" className="m-0 px-2">
           {renderUserTable(paginatedUsers)}
         </TabsContent>
@@ -851,7 +886,7 @@ export default function StaffDirectory() {
                   <Select 
                     value={role} 
                     onValueChange={(v: any) => setRole(v)} 
-                    disabled={selectedUser?.email === 'gackstoneb@gmail.com'}
+                    disabled={selectedUser?.uid === PRIMARY_SUPER_ADMIN_ID}
                     required
                   >
                     <SelectTrigger className="h-12 bg-zinc-50 border-none rounded-xl font-bold uppercase cursor-pointer">
@@ -1007,7 +1042,7 @@ export default function StaffDirectory() {
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={isSubmitting || selectedUser.email === 'gackstoneb@gmail.com' || selectedUser.uid === profile?.uid}
+                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid}
                       onClick={() => void handleToggleDeactivate()}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >
@@ -1024,7 +1059,7 @@ export default function StaffDirectory() {
                     <Button
                       type="button"
                       variant="destructive"
-                      disabled={isSubmitting || selectedUser.email === 'gackstoneb@gmail.com' || selectedUser.email === 'bonfacewana3072@gmail.com' || selectedUser.uid === profile?.uid}
+                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid}
                       onClick={() => setIsConfirmDeleteOpen(true)}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >
