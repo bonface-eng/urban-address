@@ -181,8 +181,8 @@ export default function BranchOrderingPage() {
 
       <section className="sticky top-20 z-40 bg-white/80 backdrop-blur-xl border-b border-zinc-100 shadow-sm py-5">
         <div className="max-w-7xl mx-auto px-6 w-full space-y-4">
-           <div className="flex items-center justify-between gap-6">
-              <div className="relative flex-1 lg:max-w-md">
+            <div className="flex flex-col items-stretch gap-4 xl:flex-row xl:items-center xl:justify-between">
+               <div className="relative min-w-0 flex-1 xl:max-w-[22rem]">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-300" />
                 <Input 
                   placeholder={`Search for products...`} 
@@ -192,7 +192,7 @@ export default function BranchOrderingPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-4">
+               <div className="flex min-w-0 flex-wrap items-center justify-start gap-x-4 gap-y-2 xl:justify-end">
                 <div className="hidden md:flex items-center gap-2">
                     <span className="text-[9px] font-black uppercase tracking-widest text-zinc-400 whitespace-nowrap">Display:</span>
                     <Select value={itemsPerPage.toString()} onValueChange={(v) => setItemsPerPage(parseInt(v))}>
@@ -294,7 +294,7 @@ export default function BranchOrderingPage() {
                       alt={product.name} 
                       fill
                       className={cn(
-                        product.unit === 'LOUNGE' ? "object-contain bg-zinc-50 p-2" : "object-cover group-hover:scale-110 transition-transform duration-700",
+                        ['LOUNGE', 'STORE'].includes(product.unit) ? "object-contain bg-zinc-50 p-2" : "object-cover group-hover:scale-110 transition-transform duration-700",
                         !product.image && "p-8 md:p-16 opacity-10"
                       )}
                       sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"

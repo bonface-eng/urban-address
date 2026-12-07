@@ -73,7 +73,7 @@ export default function ClientCartPage() {
                     <img 
                       src={item.image || '/assets/logo.png'} 
                       className={cn(
-                        "w-full h-full object-cover group-hover:scale-105 transition-transform",
+                        ['LOUNGE', 'STORE'].includes(item.unit) ? "w-full h-full object-contain bg-zinc-50 p-2" : "w-full h-full object-cover group-hover:scale-105 transition-transform",
                         !item.image && "p-6 opacity-10"
                       )} 
                       alt={item.name} 

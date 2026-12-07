@@ -164,7 +164,7 @@ export function QuickCatalogPopup({ isOpen, onClose, unit, initialCategory }: Qu
                               alt={product.name}
                               fill
                               className={cn(
-                                "object-cover group-hover:scale-110 transition-transform duration-700",
+                                ['LOUNGE', 'STORE'].includes(product.unit) ? "object-contain bg-zinc-50 p-2" : "object-cover group-hover:scale-110 transition-transform duration-700",
                                 !product.image && "p-12 opacity-10"
                               )}
                               sizes="25vw"

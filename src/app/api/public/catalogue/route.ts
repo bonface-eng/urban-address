@@ -2,6 +2,7 @@ import { unstable_cache } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbAdmin } from '@/lib/db/admin';
 import { getLoungeProductImage } from '@/lib/lounge-product-images';
+import { getStoreProductImage } from '@/lib/store-product-images';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,7 +35,9 @@ function publicProduct(id: string, data: Record<string, any>) {
     unit,
     image: unit === 'LOUNGE'
       ? getLoungeProductImage({ ...data, unit }) || ''
-      : (typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : (typeof data.image === 'string' ? data.image : '')),
+      : unit === 'STORE'
+        ? getStoreProductImage({ ...data, unit }) || ''
+        : (typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : (typeof data.image === 'string' ? data.image : '')),
     size: data.size || undefined,
     sizeUnit: typeof data.sizeUnit === 'string' ? data.sizeUnit : undefined,
   };
@@ -63,7 +66,7 @@ const getCachedUnitCatalogue = unstable_cache(
 
     return { products, categories };
   },
-  ['public-catalogue-v3'],
+  ['public-catalogue-v4'],
   { revalidate: 30 }
 );
 
@@ -79,7 +82,7 @@ const getCachedPublicProduct = unstable_cache(
 
     return publicProduct(snapshot.id, data);
   },
-  ['public-product-v2'],
+  ['public-product-v3'],
   { revalidate: 30 }
 );
 

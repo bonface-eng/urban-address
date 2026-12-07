@@ -7,17 +7,15 @@ import {
   SheetHeader, 
   SheetTitle, 
   SheetTrigger,
-  SheetFooter
 } from '@/components/ui/sheet';
-import { ShoppingCart, Trash2, Minus, Plus, ShoppingBag, ArrowRight, X } from 'lucide-react';
+import { ShoppingCart, Trash2, Minus, Plus, ShoppingBag, ArrowRight, Utensils } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useCart } from '@/hooks/use-cart';
 import { useRouter } from 'next/navigation';
-import { cn } from '@/lib/utils';
 
 export function CartDrawer({ children }: { children: React.ReactNode }) {
-  const { items, updateQuantity, removeFromCart, subtotal, totalItems } = useCart();
+  const { items, updateQuantity, removeFromCart, subtotal } = useCart();
   const router = useRouter();
 
   const tax = subtotal * 0.16;
@@ -49,7 +47,13 @@ export function CartDrawer({ children }: { children: React.ReactNode }) {
               {items.map((item) => (
                 <div key={item.id} className="py-6 flex gap-4 group">
                   <div className="w-20 h-20 rounded-xl bg-zinc-50 overflow-hidden shrink-0 border border-zinc-100">
-                    <img src={item.image || `https://picsum.photos/seed/${item.name}/200/200`} className="w-full h-full object-cover" alt={item.name} />
+                    {item.image ? (
+                      <img src={item.image} className={`h-full w-full ${['LOUNGE', 'STORE'].includes(item.unit) ? 'object-contain bg-zinc-50 p-1' : 'object-cover'}`} alt={item.name} />
+                    ) : ['LOUNGE', 'STORE'].includes(item.unit) ? (
+                      <div className="flex h-full w-full items-center justify-center text-zinc-300" aria-label={`${item.name} image unavailable`}>
+                        {item.unit === 'LOUNGE' ? <Utensils className="h-7 w-7" /> : <ShoppingBag className="h-7 w-7" />}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div>
