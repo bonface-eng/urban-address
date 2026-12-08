@@ -48,4 +48,35 @@ describe('Personnel Management Actions', () => {
     expect(screen.getAllByText(/Jane Doe/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/John Smith/i)).not.toBeInTheDocument();
   });
+
+  it('shows staff requests classified as STAFF and pending in the approval queue', async () => {
+    mockUseProfile.mockReturnValue({
+      role: 'SUPER_ADMIN',
+      profile: { uid: 'primary-admin', displayName: 'Admin User', email: 'admin@urban.co.ke' },
+      isSuperAdmin: true,
+      isPrimarySuperAdmin: true,
+      isEmployee: true,
+      loading: false,
+      isManualAuth: true,
+      switchRole: vi.fn(),
+    });
+    mockUseCollection.mockReturnValue({
+      data: [
+        {
+          uid: 'applicant-1', displayName: 'Jane Applicant', email: 'jane@urban.co.ke',
+          phoneNumber: '+254712345678', role: 'CLIENT', accountType: 'STAFF',
+          approvalStatus: 'pending', requestedRole: 'SUPERVISOR', requestedUnits: ['CARWASH'],
+        },
+      ],
+      loading: false,
+    });
+
+    render(<EmployeeDirectory />);
+
+    expect(screen.getByRole('tab', { name: 'Pending Approval (1)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Pending Approval (1)' }));
+    expect(await screen.findByText('Jane Applicant')).toBeInTheDocument();
+    expect(screen.getByText('+254712345678')).toBeInTheDocument();
+    expect(screen.getByText(/Requested SUPERVISOR · CARWASH/)).toBeInTheDocument();
+  });
 });

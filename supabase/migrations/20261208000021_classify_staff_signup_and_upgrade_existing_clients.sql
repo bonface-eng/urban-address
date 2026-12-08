@@ -222,4 +222,74 @@ $$;
 REVOKE ALL ON FUNCTION public.request_staff_access(text, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.request_staff_access(text, text[]) TO authenticated;
 
+-- Recover Auth users created by earlier signup attempts whose Auth metadata
+-- records a staff request but whose profile trigger created them as CLIENT.
+-- Classification is based only on immutable Auth user ID plus the server
+-- supplied registration marker; ordinary customer profiles are untouched.
+WITH applicants AS (
+  SELECT
+    u.id,
+    u.email,
+    u.created_at,
+    p.display_name,
+    p.role AS previous_role,
+    p.account_type AS previous_account_type,
+    upper(trim(COALESCE(u.raw_user_meta_data ->> 'requested_role', ''))) AS requested_role,
+    NULLIF(trim(u.raw_user_meta_data ->> 'phone_number'), '') AS phone_number,
+    ARRAY(
+      SELECT DISTINCT upper(trim(unit))
+      FROM jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof(u.raw_user_meta_data -> 'requested_units') = 'array'
+          THEN u.raw_user_meta_data -> 'requested_units' ELSE '[]'::jsonb END
+      ) AS requested_unit(unit)
+      WHERE trim(unit) <> ''
+      ORDER BY upper(trim(unit))
+    ) AS requested_units
+  FROM auth.users u
+  JOIN public.profiles p ON p.id = u.id
+  WHERE u.raw_user_meta_data ->> 'registration_type' = 'staff_access_request'
+    AND p.role = 'CLIENT'
+    AND p.account_type = 'CLIENT'
+), eligible AS (
+  SELECT * FROM applicants a
+  WHERE a.requested_role IN ('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN')
+    AND cardinality(a.requested_units) > 0
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(a.requested_units) AS requested_unit(unit)
+      WHERE requested_unit.unit NOT IN ('LOUNGE', 'STORE', 'CARWASH')
+    )
+), recovered AS (
+  UPDATE public.profiles p
+  SET role = 'CLIENT', account_type = 'STAFF', is_super_admin = false,
+      approval_status = 'pending', requested_role = e.requested_role,
+      requested_units = e.requested_units, assigned_units = '{}',
+      phone_number = COALESCE(e.phone_number, p.phone_number),
+      approval_requested_at = COALESCE(e.created_at, now()),
+      approved_at = NULL, approved_by = NULL, rejected_at = NULL,
+      rejected_by = NULL, rejection_reason = NULL
+  FROM eligible e
+  WHERE p.id = e.id AND p.role = 'CLIENT' AND p.account_type = 'CLIENT'
+  RETURNING p.id
+)
+INSERT INTO public.staff_account_audit(actor_user_id, target_user_id, action, previous_state, new_state, module)
+SELECT
+  r.id,
+  r.id,
+  'REQUESTED',
+  jsonb_build_object('role', e.previous_role, 'account_type', e.previous_account_type),
+  jsonb_build_object(
+    'full_name', e.display_name,
+    'email', e.email,
+    'phone_number', e.phone_number,
+    'requested_role', e.requested_role,
+    'requested_units', e.requested_units,
+    'approval_status', 'pending',
+    'submitted_at', COALESCE(e.created_at, now()),
+    'user_id', r.id,
+    'recovered_from_auth_metadata', true
+  ),
+  'staff'
+FROM recovered r
+JOIN eligible e ON e.id = r.id;
+
 COMMIT;
