@@ -30,7 +30,8 @@ import {
   FileStack,
   FileText
 } from 'lucide-react';
-import { Order } from '@/lib/types';
+import { Order, ProductDepartment } from '@/lib/types';
+import { commitCartItemsWithDepartment } from '@/lib/pos/order-department';
 import { cn } from '@/lib/utils';
 import { useDb } from '@/lib/data';
 import { doc, updateDoc, writeBatch, collection, increment } from '@/lib/db';
@@ -153,7 +154,7 @@ export function RecallLoungeDialog({
     setIsProcessing(true);
     
     try {
-      const items = (order.items || []).map(i => ({ ...i, status: 'COMMITTED' as const }));
+      const items = commitCartItemsWithDepartment(order.items || [], 'LOUNGE');
       const total = order.total;
       const tax = total - (total / 1.16);
       
@@ -162,6 +163,7 @@ export function RecallLoungeDialog({
       
       batch.set(orderRef, {
         ...order,
+        department: 'LOUNGE' as ProductDepartment,
         status: 'PAID',
         paymentMethod: 'MOBILE',
         paymentRef: code.toUpperCase().trim(),
@@ -220,6 +222,8 @@ export function RecallLoungeDialog({
       const masterOrderRef = doc(firestore, 'orders', order.id!);
       batch.set(masterOrderRef, {
         ...order,
+        department: 'LOUNGE' as ProductDepartment,
+        items: commitCartItemsWithDepartment(order.items || [], 'LOUNGE'),
         status: 'CANCELLED',
         voidReason: finalReason,
         cancelledAt: Date.now(),

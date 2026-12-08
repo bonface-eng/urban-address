@@ -30,6 +30,11 @@ import { cn } from '@/lib/utils';
 import { useDb, useUser, useCollection, useMemoSupabase, errorEmitter, FirestorePermissionError } from '@/lib/data';
 import { collection, query, where, addDoc, doc, getDoc, updateDoc, orderBy, limit, writeBatch, setDoc, increment } from '@/lib/db';
 import { Product, Order, OrderItem, UserProfile, ProductDepartment } from '@/lib/types';
+import {
+  resolvePosProductDepartment,
+  normalizeCartItemsDepartment,
+  commitCartItemsWithDepartment,
+} from '@/lib/pos/order-department';
 import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
 import { HardwareService } from '@/lib/hardware-service';
 import { toast } from '@/hooks/use-toast';
@@ -81,9 +86,11 @@ export default function StorePOS() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed.cart) setCart(parsed.cart);
-        if (parsed.activeDepartment === 'AUTO_ACCESSORIES' || parsed.activeDepartment === 'STORE') setActiveDepartment(parsed.activeDepartment);
-        if (parsed.activeCategory && CATEGORIES[parsed.activeDepartment === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE'].includes(parsed.activeCategory)) setActiveCategory(parsed.activeCategory);
+        const restoredDepartment: 'STORE' | 'AUTO_ACCESSORIES' =
+          parsed.activeDepartment === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE';
+        if (parsed.activeDepartment === 'AUTO_ACCESSORIES' || parsed.activeDepartment === 'STORE') setActiveDepartment(restoredDepartment);
+        if (parsed.cart) setCart(normalizeCartItemsDepartment(parsed.cart, restoredDepartment));
+        if (parsed.activeCategory && CATEGORIES[restoredDepartment].includes(parsed.activeCategory)) setActiveCategory(parsed.activeCategory);
         if (parsed.searchTerm) setSearchTerm(parsed.searchTerm);
         if (parsed.editingOrderId) setEditingOrderId(parsed.editingOrderId);
         if (parsed.checkoutStep) setCheckoutStep(parsed.checkoutStep);
@@ -153,12 +160,12 @@ export default function StorePOS() {
       .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     if (!recallSearch) return base;
     return base.filter(o => o.id?.toLowerCase().includes(recallSearch.toLowerCase()));
-  }, [rawPendingOrders, recallSearch]);
+  }, [rawPendingOrders, recallSearch, activeDepartment]);
 
   const filteredProducts = useMemo(() => {
     if (!products) return [];
     return products.filter(p => {
-      const matchesDepartment = (p.department ?? 'STORE') === activeDepartment;
+      const matchesDepartment = resolvePosProductDepartment(p, 'STORE', activeDepartment) === activeDepartment;
       const matchesCategory = activeCategory === 'All' || p.category === activeCategory;
       const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
       return matchesDepartment && matchesCategory && matchesSearch;
@@ -166,7 +173,8 @@ export default function StorePOS() {
   }, [products, activeCategory, activeDepartment, searchTerm]);
 
   const addToCart = (product: Product) => {
-    if ((product.department ?? 'STORE') !== activeDepartment || product.unit !== 'STORE') return;
+    const productDepartment = resolvePosProductDepartment(product, 'STORE', activeDepartment);
+    if (!productDepartment) return;
     if (product.price === null || product.price === undefined || product.price <= 0) {
       toast({
         variant: "destructive",
@@ -184,10 +192,14 @@ export default function StorePOS() {
       const existingIdx = prev.findIndex(item => item.productId === product.id && item.status === 'DRAFT');
       if (existingIdx > -1) {
         const newCart = [...prev];
-        newCart[existingIdx] = { ...newCart[existingIdx], quantity: newCart[existingIdx].quantity + 1 };
+        newCart[existingIdx] = {
+          ...newCart[existingIdx],
+          department: productDepartment,
+          quantity: newCart[existingIdx].quantity + 1,
+        };
         return newCart;
       }
-      return [...prev, { productId: product.id!, department: activeDepartment, name: product.name, price: product.price!, quantity: 1, category: product.category, status: 'DRAFT' }];
+      return [...prev, { productId: product.id!, department: productDepartment, name: product.name, price: product.price!, quantity: 1, category: product.category, status: 'DRAFT' }];
     });
     setCheckoutStep('CART');
   };
@@ -231,13 +243,13 @@ export default function StorePOS() {
 
   const handleHoldBill = () => {
     if (!firestore || !activeCashier || cart.length === 0) return;
-    if (!products || cart.some(item => !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
+    if (!products || cart.some(item => (item.department ?? activeDepartment) !== activeDepartment || !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before holding this bill.' });
       return;
     }
     
     setIsProcessing(true);
-    const items = cart.map(i => ({ ...i, status: 'COMMITTED' as const }));
+    const items = commitCartItemsWithDepartment(cart, activeDepartment);
     const orderData = {
       type: 'STORE' as const,
       department: activeDepartment as ProductDepartment,
@@ -273,18 +285,19 @@ export default function StorePOS() {
       .catch((err) => {
         console.error('[HOLD_BILL_ERROR]', err);
         setIsProcessing(false);
-        toast({ variant: "destructive", title: "Sync Failed" });
+        toast({ variant: "destructive", title: "Sync Failed", description: err instanceof Error ? err.message : undefined });
       });
   };
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
     if (!firestore || !activeCashier || cart.length === 0) return;
-    if (!products || cart.some(item => !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
+    if (!products || cart.some(item => (item.department ?? activeDepartment) !== activeDepartment || !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before checkout.' });
       return;
     }
     setIsProcessing(true);
-    const totalValue = calculateCartTotal(cart);
+    const committedItems = commitCartItemsWithDepartment(cart, activeDepartment);
+    const totalValue = calculateCartTotal(committedItems);
     const orderData = {
       type: 'STORE' as const,
       department: activeDepartment as ProductDepartment,
@@ -303,7 +316,7 @@ export default function StorePOS() {
       cashTendered: method === 'CASH' ? (metadata?.cashReceived ?? totalValue) : null,
       changeDue: method === 'CASH' ? (metadata?.change ?? 0) : null,
       inventorySynced: true,
-      items: cart.map(i => ({ ...i, status: 'COMMITTED' as const }))
+      items: committedItems
     };
 
     const batch = writeBatch(firestore);
@@ -350,11 +363,16 @@ export default function StorePOS() {
 
   const handleMpesaInitiate = async (phone: string): Promise<string> => {
     if (!firestore || !activeCashier || cart.length === 0 || !user) throw new Error('The cashier session is not ready.');
+    if (!products || cart.some(item => (item.department ?? activeDepartment) !== activeDepartment || !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
+      throw new Error('Cart contains items from another department.');
+    }
     setIsProcessing(true);
     try {
-      const totalValue = calculateCartTotal(cart);
+      const committedItems = commitCartItemsWithDepartment(cart, activeDepartment);
+      const totalValue = calculateCartTotal(committedItems);
       const orderData: any = {
         type: 'STORE',
+        department: activeDepartment as ProductDepartment,
         status: 'PENDING',
         total: totalValue,
         paymentMethod: 'MPESA',
@@ -368,10 +386,8 @@ export default function StorePOS() {
         registerSessionId: activeRegisterSession?.id || null,
         branchId: activeCashier.activeBranchId || activeCashier.branchIds?.[0] || null,
         timestamp: Date.now(),
-        items: cart.map(item => ({ ...item, status: 'COMMITTED' })),
+        items: committedItems,
         inventorySynced: false,
-        
-        
       };
       const orderRef = editingOrderId ? doc(firestore, 'orders', editingOrderId) : doc(collection(firestore, 'orders'));
       const batch = writeBatch(firestore);
@@ -430,9 +446,17 @@ export default function StorePOS() {
     if (!window.confirm(`Cancel held bill #${order.id.slice(-6).toUpperCase()}?`)) return;
     setIsProcessing(true);
     try {
+      const resolvedDept: ProductDepartment =
+        order.department === 'AUTO_ACCESSORIES' || order.department === 'STORE'
+          ? order.department
+          : activeDepartment;
       const batch = writeBatch(firestore);
       batch.delete(doc(firestore, 'users', activeCashier.uid, 'held_bills', order.id));
-      batch.set(doc(firestore, 'orders', order.id), { status: 'CANCELLED', cancelledAt: Date.now() }, { merge: true });
+      batch.set(
+        doc(firestore, 'orders', order.id),
+        { department: resolvedDept, status: 'CANCELLED', cancelledAt: Date.now() },
+        { merge: true }
+      );
       await batch.commit();
       toast({ title: 'Held bill cancelled' });
     } catch (error) {
@@ -444,7 +468,17 @@ export default function StorePOS() {
   };
 
   const loadPendingOrder = (order: Order) => {
-    const items = (order.items || []).map(i => ({ ...i, status: 'COMMITTED' as const }));
+    const resolvedDept: 'STORE' | 'AUTO_ACCESSORIES' =
+      order.department === 'AUTO_ACCESSORIES'
+        ? 'AUTO_ACCESSORIES'
+        : order.department === 'STORE'
+          ? 'STORE'
+          : activeDepartment;
+    if (resolvedDept !== activeDepartment) {
+      setActiveDepartment(resolvedDept);
+      setActiveCategory('All');
+    }
+    const items = commitCartItemsWithDepartment(order.items || [], resolvedDept);
     setCart(items);
     setEditingOrderId(order.id!);
     setCheckoutStep('CART');

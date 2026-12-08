@@ -43,11 +43,15 @@ export function POSProductCard({ product, onAdd }: POSProductCardProps) {
           : "hover:ring-primary/40 hover:bg-primary/5 active:scale-[0.98]"
       )}
     >
-      {productImage && (
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-50 sm:h-14 sm:w-14">
-          <img src={productImage} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
-        </span>
-      )}
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-50 sm:h-14 sm:w-14">
+        <img
+          src={productImage || '/assets/logo.png'}
+          alt=""
+          loading="lazy"
+          onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = '/assets/logo.png'; }}
+          className={cn('h-full w-full object-contain p-1', !productImage && 'opacity-30')}
+        />
+      </span>
       <div className="flex-1 min-w-0 pr-1 sm:pr-4">
         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
           <span className={cn(

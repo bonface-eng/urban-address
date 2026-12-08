@@ -26,6 +26,7 @@ function publicProduct(id: string, data: Record<string, any>) {
   return {
     id,
     name: typeof data.name === 'string' ? data.name : 'Unnamed product',
+    description: typeof data.description === 'string' ? data.description : undefined,
     category: typeof data.category === 'string' ? data.category : 'Other',
     subcategory: typeof data.subcategory === 'string' ? data.subcategory : undefined,
     price: rawPrice !== null && !isNaN(rawPrice) ? Math.max(0, rawPrice) : null,
@@ -68,7 +69,7 @@ const getCachedUnitCatalogue = unstable_cache(
     return { products, categories };
   },
   ['public-catalogue-v4'],
-  { revalidate: 30 }
+  { revalidate: 30, tags: ['public-catalogue-v4'] }
 );
 
 /** Product detail pages share a short-lived cache with catalogue requests. */
@@ -84,7 +85,7 @@ const getCachedPublicProduct = unstable_cache(
     return publicProduct(snapshot.id, data);
   },
   ['public-product-v3'],
-  { revalidate: 30 }
+  { revalidate: 30, tags: ['public-product-v3'] }
 );
 
 export async function GET(request: NextRequest) {

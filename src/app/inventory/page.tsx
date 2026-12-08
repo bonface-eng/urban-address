@@ -86,6 +86,7 @@ import { toast } from '@/hooks/use-toast';
 import { useProfile } from '@/hooks/use-profile';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ImageUpload } from '@/components/shared/image-upload';
+import { refreshProductCatalogueCache } from '@/lib/actions';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { getStoreProductImage } from '@/lib/store-product-images';
@@ -187,6 +188,7 @@ export default function InventoryCatalogue() {
 
   // SKU Form State
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [price, setPrice] = useState('');
   const [costPrice, setCostPrice] = useState('');
@@ -323,6 +325,7 @@ export default function InventoryCatalogue() {
       setServiceImageUrl(item.image || '');
     } else {
       setName(item.name);
+      setDescription(item.description || '');
       setCategory(item.category);
       setPrice(String(item.price));
       setCostPrice(String(item.costPrice ?? ''));
@@ -423,6 +426,16 @@ export default function InventoryCatalogue() {
         
         if (!rowData.name) continue;
 
+        const targetUnit = (rowData.unit?.toUpperCase() as BusinessUnit) || activeUnitTab;
+        const targetDepartment: ProductDepartment =
+          targetUnit === 'LOUNGE'
+            ? 'LOUNGE'
+            : targetUnit === 'CARWASH'
+              ? 'CARWASH'
+              : rowData.department === 'AUTO_ACCESSORIES'
+                ? 'AUTO_ACCESSORIES'
+                : 'STORE';
+
         await addDoc(collection(firestore, 'inventory'), {
           name: rowData.name,
           category: rowData.category || 'Other',
@@ -431,7 +444,8 @@ export default function InventoryCatalogue() {
           stockLevel: Number(rowData.stocklevel || rowData.stock) || 0,
           minStock: Number(rowData.minstock || rowData.min) || 5,
           barcode: rowData.barcode || null,
-          unit: (rowData.unit?.toUpperCase() as BusinessUnit) || activeUnitTab,
+          unit: targetUnit,
+          department: targetDepartment,
           archived: false,
           createdAt: Date.now(),
           updatedAt: Date.now()
@@ -536,6 +550,14 @@ export default function InventoryCatalogue() {
           updatedAt: Date.now()
         });
       } else {
+        const targetDepartment: ProductDepartment =
+          transferTargetUnit === 'LOUNGE'
+            ? 'LOUNGE'
+            : transferTargetUnit === 'CARWASH'
+              ? 'CARWASH'
+              : sourceItem.department === 'AUTO_ACCESSORIES'
+                ? 'AUTO_ACCESSORIES'
+                : 'STORE';
         await addDoc(collection(firestore, 'inventory'), {
           name: sourceItem.name,
           category: sourceItem.category,
@@ -545,6 +567,7 @@ export default function InventoryCatalogue() {
           minStock: sourceItem.minStock || 5,
           barcode: sourceItem.barcode || null,
           unit: transferTargetUnit,
+          department: targetDepartment,
           image: sourceItem.image || null,
           archived: false,
           createdAt: Date.now(),
@@ -681,10 +704,29 @@ export default function InventoryCatalogue() {
     setIsSubmitting(true);
     toast({ title: "Saving product", description: `Updating the inventory record for ${name}.` });
     
-    const parsedPrice = price.trim() !== '' ? Math.max(0, parseFloat(price)) : null;
-    const parsedStock = stockLevel.trim() !== '' ? Math.max(0, parseInt(stockLevel)) : null;
-    const nextDepartment: ProductDepartment = unit === 'LOUNGE' ? 'LOUNGE' : department;
+    const parsedPrice = price.trim() !== '' ? Number(price) : null;
+    const parsedStock = stockLevel.trim() !== '' ? Number(stockLevel) : null;
+    const parsedMinStock = minStock.trim() !== '' ? Number(minStock) : null;
+    if (!name.trim() || !category.trim() || parsedPrice === null || !Number.isFinite(parsedPrice) || parsedPrice < 0 ||
+      (costPrice.trim() && (!Number.isFinite(Number(costPrice)) || Number(costPrice) < 0)) ||
+      (!editingItem && (parsedStock === null || !Number.isFinite(parsedStock) || parsedStock < 0)) ||
+      (!editingItem && (parsedMinStock === null || !Number.isFinite(parsedMinStock) || parsedMinStock < 0))) {
+      toast({ variant: 'destructive', title: 'Check product details', description: 'Enter a name, category, and valid non-negative prices and stock values.' });
+      setIsSubmitting(false);
+      return;
+    }
+    const normalizedBarcode = barcode.trim();
+    const duplicateBarcode = normalizedBarcode && inventory?.some(item => item.id !== editingItem?.id &&
+      String(item.barcode || '').trim().toLocaleLowerCase() === normalizedBarcode.toLocaleLowerCase());
+    if (duplicateBarcode) {
+      toast({ variant: 'destructive', title: 'Duplicate SKU or barcode', description: 'That code is already assigned to another product.' });
+      setIsSubmitting(false);
+      return;
+    }
     const mayChangeDepartment = isSuperAdmin || profile.role === 'ADMIN';
+    const nextDepartment: ProductDepartment = unit === 'LOUNGE'
+      ? 'LOUNGE'
+      : (mayChangeDepartment ? department : (editingItem?.department || 'STORE'));
     if (editingItem && nextDepartment !== (editingItem.department || (editingItem.unit === 'LOUNGE' ? 'LOUNGE' : 'STORE')) && !mayChangeDepartment) {
       toast({ variant: 'destructive', title: 'Department change requires administrator access' });
       setIsSubmitting(false);
@@ -693,12 +735,12 @@ export default function InventoryCatalogue() {
 
     const productData = { 
       name, 
+      description: description.trim() || null,
       category, 
       price: parsedPrice, 
       costPrice: Number(costPrice) || 0,
-      stockLevel: parsedStock, 
-      minStock: Number(minStock) || 0, 
-      barcode: barcode || null, 
+      ...(!editingItem ? { stockLevel: parsedStock, minStock: parsedMinStock } : {}),
+      barcode: normalizedBarcode || null,
       unit: unit || activeUnitTab, 
       department: nextDepartment,
       image: imageUrl || null, 
@@ -714,6 +756,7 @@ export default function InventoryCatalogue() {
         await addDoc(collection(firestore, 'inventory'), { ...productData, archived: false, createdAt: Date.now() }); 
         toast({ title: "Handshake Complete", description: "New SKU added to master ledger." });
       }
+      await refreshProductCatalogueCache();
       closeWorkflow();
       resetForms();
     } catch (err) { 
@@ -745,6 +788,7 @@ export default function InventoryCatalogue() {
       stockLevel: 999999, 
       minStock: 0, 
       unit: 'CARWASH' as const, 
+      department: 'CARWASH' as const,
       image: serviceImageUrl || null, 
       updatedAt: Date.now() 
     };
@@ -817,6 +861,7 @@ export default function InventoryCatalogue() {
       openWorkflow('service', item.id);
     } else {
       setName(item.name);
+      setDescription(item.description || '');
       setCategory(item.category);
       setPrice(item.price !== null && item.price !== undefined ? item.price.toString() : '');
       setCostPrice(item.costPrice?.toString() || '');
@@ -825,7 +870,7 @@ export default function InventoryCatalogue() {
       setBarcode(item.barcode || '');
       setUnit(item.unit);
       setDepartment(item.department || (item.unit === 'LOUNGE' ? 'LOUNGE' : 'STORE'));
-      setImageUrl(item.image || (item as any).image_url || '');
+      setImageUrl(inventoryImage(item) || '');
       openWorkflow('product', item.id);
     }
   };
@@ -837,7 +882,7 @@ export default function InventoryCatalogue() {
   };
 
   const resetForms = () => { 
-    setEditingItem(null); setName(''); setCategory(''); setPrice(''); setCostPrice('');
+    setEditingItem(null); setName(''); setDescription(''); setCategory(''); setPrice(''); setCostPrice('');
     setStockLevel(''); setMinStock(''); setBarcode(''); setUnit('STORE'); setDepartment('STORE'); setImageUrl('');
     setServiceName(''); setServiceType('vehicle'); setServicePrice(''); setServiceCommission('30'); setServiceCommissionNight('30');
     setServiceImageUrl(''); setProductAnalytics(null);
@@ -1084,7 +1129,7 @@ export default function InventoryCatalogue() {
                       <TableCell className="py-5">
                         <div className="flex items-center gap-4">
                           <div className="w-10 h-10 md:w-12 md:h-12 rounded-[1rem] flex items-center justify-center border border-zinc-100 bg-zinc-50 overflow-hidden shrink-0 shadow-inner">
-                {inventoryImage(item) ? <img src={inventoryImage(item)} className="w-full h-full object-cover" alt="" /> : <Package className="w-5 h-5 text-zinc-200" />}
+                {inventoryImage(item) ? <img src={inventoryImage(item)} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = '/assets/logo.png'; }} className="w-full h-full object-cover" alt="" /> : <Package className="w-5 h-5 text-zinc-200" />}
                           </div>
                           <div className="min-w-0">
                             <span className="text-xs md:text-sm font-black text-zinc-900 uppercase block truncate max-w-[200px]">{item.name}</span>
@@ -1219,6 +1264,10 @@ export default function InventoryCatalogue() {
                   <Label>Product name</Label>
                   <Input value={name} onChange={e => setName(e.target.value)} placeholder="Full product name" className="h-12" required />
                 </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Description</Label>
+                  <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional product details for customers and staff" className="min-h-24" maxLength={2000} />
+                </div>
                 <div className="space-y-2">
                   <Label>Retail category</Label>
                   <Select value={category} onValueChange={setCategory} required>
@@ -1227,7 +1276,7 @@ export default function InventoryCatalogue() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Barcode / SKU</Label>
+                  <Label>SKU / Barcode</Label>
                   <Input value={barcode} onChange={e => setBarcode(e.target.value)} placeholder="Scan or enter code" className="h-12 font-mono" />
                 </div>
                 <div className="space-y-2">
@@ -1317,7 +1366,7 @@ export default function InventoryCatalogue() {
           <section className="space-y-6 rounded-2xl border border-zinc-200 p-4 md:p-6">
             <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50">
-                {inventoryImage(editingItem) ? <img src={inventoryImage(editingItem)} alt={editingItem.name} className="h-full w-full object-contain p-2" /> : <Package className="h-10 w-10 text-zinc-300" />}
+                {inventoryImage(editingItem) ? <img src={inventoryImage(editingItem)} onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = '/assets/logo.png'; }} alt={editingItem.name} className="h-full w-full object-contain p-2" /> : <Package className="h-10 w-10 text-zinc-300" />}
               </div>
               <div className="min-w-0"><h2 className="text-xl font-black uppercase">{editingItem.name}</h2><p className="mt-1 text-sm text-zinc-500">{editingItem.category} · {editingItem.unit}</p><p className="mt-4 text-2xl font-black">{editingItem.price !== null && editingItem.price !== undefined ? `KES ${editingItem.price.toLocaleString()}` : 'Price on Request'}</p><p className="mt-1 text-xs text-zinc-500">Barcode: {editingItem.barcode || 'Not set'}</p></div>
             </div>

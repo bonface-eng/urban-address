@@ -23,52 +23,66 @@ export function ImageUpload({ onUploadComplete, defaultValue, label, category, c
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (defaultValue) setPreview(defaultValue);
   }, [defaultValue]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFile = async (file?: File) => {
     if (!file) return;
 
-    if (file.size > 10 * 1024 * 1024) {
-      toast({ variant: "destructive", title: "File Too Large", description: "Max limit is 10MB." });
+    const supportedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+    if (!supportedTypes.includes(file.type)) {
+      setError('Choose a JPEG, PNG, WebP, GIF or AVIF image.');
+      toast({ variant: 'destructive', title: 'Unsupported image format', description: 'Choose JPEG, PNG, WebP, GIF or AVIF.' });
+      return;
+    }
+    if (file.size <= 0 || file.size > 8 * 1024 * 1024) {
+      setError('Image must be smaller than 8 MB.');
+      toast({ variant: 'destructive', title: 'Image size is not allowed', description: 'Choose an image smaller than 8 MB.' });
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setPreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
-
+    const previousPreview = preview;
     setIsUploading(true);
     setIsSuccess(false);
     setError(null);
     
     try {
+      const previewUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('IMAGE_PREVIEW_FAILED'));
+        reader.onerror = () => reject(new Error('IMAGE_PREVIEW_FAILED'));
+        reader.readAsDataURL(file);
+      });
+      setPreview(previewUrl);
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('category', category || 'other');
+      formData.append('category', category || 'products');
       
       const result = await uploadImageToR2(formData);
       
       if (result.success && result.url) {
         onUploadComplete(result.url);
         setIsSuccess(true);
-        toast({ title: "Asset Synchronized", description: "Image deployed to Cloudflare R2." });
+        toast({ title: 'Image uploaded', description: 'The image is ready to save with this product.' });
       } else {
-        setError(result.message || 'Infrastructure Failure');
+        setPreview(previousPreview);
+        const message = result.message || '';
+        setError(message.includes('AUTH') ? 'Your account does not have permission to upload product images.' : 'The image could not be uploaded. Please try again.');
       }
     } catch (err: any) {
-      setError('Connection timeout during asset handshake.');
-      setPreview(defaultValue || null);
+      setError('The image could not be uploaded. Please try again.');
+      setPreview(previousPreview);
     } finally {
       setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => handleFile(e.target.files?.[0]);
 
   const handleLibrarySelect = (url: string) => {
     setPreview(url);
@@ -101,11 +115,16 @@ export function ImageUpload({ onUploadComplete, defaultValue, label, category, c
       
       <div 
         onClick={() => !isUploading && fileInputRef.current?.click()}
+        onDragOver={(event) => { event.preventDefault(); if (!isUploading) setIsDragOver(true); }}
+        onDragLeave={(event) => { event.preventDefault(); setIsDragOver(false); }}
+        onDrop={(event) => { event.preventDefault(); setIsDragOver(false); if (!isUploading) void handleFile(event.dataTransfer.files?.[0]); }}
+        aria-busy={isUploading}
         className={cn(
           "relative group border-2 border-dashed rounded-3xl transition-all cursor-pointer flex flex-col items-center justify-center overflow-hidden min-h-[180px]",
           preview ? "border-zinc-100 bg-white shadow-sm" : "border-zinc-200 bg-zinc-50 hover:border-primary/40 hover:bg-primary/5",
           isUploading && "opacity-50 cursor-not-allowed",
-          error && "border-red-200 bg-red-50/30"
+          error && "border-red-200 bg-red-50/30",
+          isDragOver && "border-primary bg-primary/10"
         )}
       >
         <input 
@@ -113,16 +132,17 @@ export function ImageUpload({ onUploadComplete, defaultValue, label, category, c
           ref={fileInputRef} 
           onChange={handleFileChange} 
           className="hidden" 
-          accept="image/*" 
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
         />
 
         {preview ? (
           <>
-            <img src={preview} alt="Preview" className="w-full h-full object-cover absolute inset-0" />
+            <img src={preview} alt="Preview" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = '/assets/logo.png'; }} className="w-full h-full object-cover absolute inset-0" />
             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center z-10">
                {!hideIcons && <ImageIcon className="w-10 h-10 text-white" />}
             </div>
             <button 
+              type="button"
               onClick={removeImage}
               className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white shadow-2xl flex items-center justify-center text-red-500 hover:bg-red-500 hover:text-white transition-all z-20 active:scale-90"
             >
@@ -156,7 +176,7 @@ export function ImageUpload({ onUploadComplete, defaultValue, label, category, c
                 {hideIcons ? 'SELECT ASSET' : 'Drop File Here'}
               </p>
               <p className="text-[8px] font-bold text-zinc-300 uppercase tracking-widest mt-1">
-                {hideIcons ? 'CAMERA READY' : 'PNG, JPG or WebP (Max 10MB)'}
+                {hideIcons ? 'CAMERA READY' : 'JPEG, PNG, WebP, GIF or AVIF (Max 8MB)'}
               </p>
             </div>
           </div>

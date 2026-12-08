@@ -30,7 +30,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { Product, Order, OrderItem, UserProfile } from '@/lib/types';
+import { Product, Order, OrderItem, UserProfile, ProductDepartment } from '@/lib/types';
+import {
+  resolvePosProductDepartment,
+  normalizeCartItemsDepartment,
+  commitCartItemsWithDepartment,
+} from '@/lib/pos/order-department';
 import { toast } from '@/hooks/use-toast';
 import { useDb, useUser, useCollection, useMemoSupabase, errorEmitter, FirestorePermissionError } from '@/lib/data';
 import { collection, query, where, addDoc, doc, getDoc, updateDoc, onSnapshot, orderBy, limit, writeBatch, increment } from '@/lib/db';
@@ -89,7 +94,7 @@ export default function LoungePOS() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed.cart) setCart(parsed.cart);
+        if (parsed.cart) setCart(normalizeCartItemsDepartment(parsed.cart, 'LOUNGE'));
         if (parsed.activeCategory) setActiveCategory(parsed.activeCategory);
         if (parsed.searchTerm) setSearchTerm(parsed.searchTerm);
         if (parsed.tableNumber) setTableNumber(parsed.tableNumber);
@@ -183,13 +188,23 @@ export default function LoungePOS() {
   const filteredProducts = useMemo(() => {
     if (!products) return [];
     return products.filter(p => {
+      const matchesDepartment = resolvePosProductDepartment(p, 'LOUNGE') === 'LOUNGE';
       const matchesCategory = activeCategory === 'Popular' || p.category === activeCategory;
       const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return matchesCategory && matchesSearch;
+      return matchesDepartment && matchesCategory && matchesSearch;
     });
   }, [products, activeCategory, searchTerm]);
 
   const addToCart = (product: Product) => {
+    const productDepartment = resolvePosProductDepartment(product, 'LOUNGE');
+    if (!productDepartment) {
+      toast({
+        variant: "destructive",
+        title: "Invalid Department",
+        description: `${product.name} does not belong to the Lounge department.`
+      });
+      return;
+    }
     if (product.price === null || product.price === undefined || product.price <= 0) {
       toast({
         variant: "destructive",
@@ -207,10 +222,25 @@ export default function LoungePOS() {
       const existingIdx = prev.findIndex(item => item.productId === product.id && item.status === 'DRAFT');
       if (existingIdx > -1) {
         const newCart = [...prev];
-        newCart[existingIdx] = { ...newCart[existingIdx], quantity: newCart[existingIdx].quantity + 1 };
+        newCart[existingIdx] = {
+          ...newCart[existingIdx],
+          department: productDepartment,
+          quantity: newCart[existingIdx].quantity + 1,
+        };
         return newCart;
       }
-      return [...prev, { productId: product.id!, name: product.name, price: product.price!, quantity: 1, category: product.category, status: 'DRAFT' }];
+      return [
+        ...prev,
+        {
+          productId: product.id!,
+          department: productDepartment,
+          name: product.name,
+          price: product.price!,
+          quantity: 1,
+          category: product.category,
+          status: 'DRAFT',
+        },
+      ];
     });
     setCheckoutStep('CART');
   };
@@ -256,6 +286,10 @@ export default function LoungePOS() {
 
   const handleHoldOrder = (isTicket: boolean = false) => {
     if (!firestore || !activeCashier || cart.length === 0) return;
+    if (cart.some(item => (item.department ?? 'LOUNGE') !== 'LOUNGE')) {
+      toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before holding this bill.' });
+      return;
+    }
     if (!tableNumber) {
       setIsTableSelectorOpen(true);
       toast({ title: "Select a table", description: "Choose a lounge table before holding this bill." });
@@ -264,10 +298,11 @@ export default function LoungePOS() {
 
     setIsProcessing(true);
     
-    const draftItems = cart.filter(i => i.status === 'DRAFT');
-    const updatedItems = cart.map(i => ({ ...i, status: 'COMMITTED' as const }));
+    const draftItems = normalizeCartItemsDepartment(cart.filter(i => i.status === 'DRAFT'), 'LOUNGE');
+    const updatedItems = commitCartItemsWithDepartment(cart, 'LOUNGE');
     const orderData: any = {
       type: 'LOUNGE' as const,
+      department: 'LOUNGE' as ProductDepartment,
       status: 'PENDING' as const,
       total: calculateCartTotal(updatedItems),
       tableNumber: tableNumber.toUpperCase(),
@@ -315,16 +350,22 @@ export default function LoungePOS() {
       .catch((err) => {
         console.error('[HOLD_ORDER_ERROR]', err);
         setIsProcessing(false);
-        toast({ variant: "destructive", title: "Sync Failed" });
+        toast({ variant: "destructive", title: "Sync Failed", description: err instanceof Error ? err.message : undefined });
       });
   };
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
     if (!firestore || !activeCashier || cart.length === 0) return;
+    if (cart.some(item => (item.department ?? 'LOUNGE') !== 'LOUNGE')) {
+      toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before checkout.' });
+      return;
+    }
     setIsProcessing(true);
-    const totalValue = calculateCartTotal(cart);
+    const committedItems = commitCartItemsWithDepartment(cart, 'LOUNGE');
+    const totalValue = calculateCartTotal(committedItems);
     const orderData = {
       type: 'LOUNGE' as const,
+      department: 'LOUNGE' as ProductDepartment,
       status: 'PAID' as const,
       total: totalValue,
       paymentMethod: method,
@@ -341,7 +382,7 @@ export default function LoungePOS() {
       cashTendered: method === 'CASH' ? (metadata?.cashReceived ?? totalValue) : null,
       changeDue: method === 'CASH' ? (metadata?.change ?? 0) : null,
       inventorySynced: true,
-      items: cart.map(item => ({ ...item, status: 'COMMITTED' as const }))
+      items: committedItems
     };
 
     const batch = writeBatch(firestore);
@@ -388,11 +429,16 @@ export default function LoungePOS() {
 
   const handleMpesaInitiate = async (phone: string): Promise<string> => {
     if (!firestore || !activeCashier || cart.length === 0 || !user) throw new Error('The cashier session is not ready.');
+    if (cart.some(item => (item.department ?? 'LOUNGE') !== 'LOUNGE')) {
+      throw new Error('Cart contains items from another department.');
+    }
     setIsProcessing(true);
     try {
-      const totalValue = calculateCartTotal(cart);
+      const committedItems = commitCartItemsWithDepartment(cart, 'LOUNGE');
+      const totalValue = calculateCartTotal(committedItems);
       const orderData: any = {
         type: 'LOUNGE',
+        department: 'LOUNGE' as ProductDepartment,
         status: 'PENDING',
         total: totalValue,
         paymentMethod: 'MPESA',
@@ -406,10 +452,9 @@ export default function LoungePOS() {
         registerSessionId: activeRegisterSession?.id || null,
         branchId: activeCashier.activeBranchId || activeCashier.branchIds?.[0] || null,
         timestamp: Date.now(),
-        items: cart.map(item => ({ ...item, status: 'COMMITTED' })),
+        items: committedItems,
         inventorySynced: false,
         tableNumber: tableNumber || 'WALK-IN',
-        
       };
       const orderRef = editingOrderId ? doc(firestore, 'orders', editingOrderId) : doc(collection(firestore, 'orders'));
       const batch = writeBatch(firestore);
@@ -471,7 +516,11 @@ export default function LoungePOS() {
     try {
       const batch = writeBatch(firestore);
       batch.delete(doc(firestore, 'users', activeCashier.uid, 'held_bills', order.id));
-      batch.set(doc(firestore, 'orders', order.id), { status: 'CANCELLED', cancelledAt: Date.now() }, { merge: true });
+      batch.set(
+        doc(firestore, 'orders', order.id),
+        { department: 'LOUNGE' as ProductDepartment, status: 'CANCELLED', cancelledAt: Date.now() },
+        { merge: true }
+      );
       await batch.commit();
       toast({ title: 'Held bill cancelled' });
     } catch (error) {
@@ -483,7 +532,7 @@ export default function LoungePOS() {
   };
 
   const loadPendingOrder = (order: Order) => {
-    const items = (order.items || []).map(i => ({ ...i, status: 'COMMITTED' as const }));
+    const items = commitCartItemsWithDepartment(order.items || [], 'LOUNGE');
     setCart(items);
     setTableNumber(order.tableNumber || '');
     setEditingOrderId(order.id!);

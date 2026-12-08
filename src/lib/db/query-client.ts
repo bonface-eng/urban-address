@@ -440,12 +440,19 @@ export async function updateDoc<T = DocumentData>(
   const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
 
   const hasFieldOp = Object.values(data).some(isFieldOperation);
-  if (hasFieldOp || resolved.isJsonEnvelope) {
+  if (resolved.isJsonEnvelope) {
     await setDoc(docRef, data as any, { merge: true });
     return;
   }
 
-  const row = documentToRow(resolved, data);
+  let patchPayload = data;
+  if (hasFieldOp) {
+    const snap = await getDoc(docRef);
+    const currentDoc = snap.exists() ? (snap.data() as Record<string, any>) : null;
+    patchPayload = resolveFieldOperations(currentDoc, data);
+  }
+
+  const row = documentToRow(resolved, patchPayload);
   delete row[resolved.pkColumn];
   delete row.firebase_id;
 

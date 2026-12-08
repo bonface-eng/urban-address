@@ -57,13 +57,16 @@ describe('Cloudflare R2 Integration Architecture', () => {
     (clientInstance.send as any).mockResolvedValue({});
 
     const formData = new FormData();
-    const mockFile = new File(['image-content'], 'test-image.jpg', { type: 'image/jpeg' });
-    formData.append('file', mockFile);
-    formData.append('category', 'products');
+    const mockFile = {
+      name: 'test-image.jpg',
+      type: 'image/jpeg',
+      size: 4,
+      arrayBuffer: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer,
+    } as File;
+    vi.spyOn(formData, 'get').mockImplementation((key) => key === 'file' ? mockFile : key === 'category' ? 'products' : null);
 
     const result = await uploadImageToR2(formData);
-
-    expect(result.success).toBe(true);
+    expect(result.success, result.message).toBe(true);
     expect(result.url).toContain('products/');
     expect(clientInstance.send).toHaveBeenCalledWith(expect.objectContaining({
       Bucket: 'test-bucket',
@@ -80,6 +83,14 @@ describe('Cloudflare R2 Integration Architecture', () => {
 
     expect(result.success).toBe(false);
     expect(result.message).toContain('R2_IMAGE_TYPE_NOT_SUPPORTED');
+  });
+
+  it('rejects image content that does not match its declared MIME type', async () => {
+    const formData = new FormData();
+    formData.append('file', new File(['not-an-image'], 'payload.jpg', { type: 'image/jpeg' }));
+    const result = await uploadImageToR2(formData);
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('R2_IMAGE_CONTENT_INVALID');
   });
 
   it('rejects image uploads larger than 8 MB', async () => {

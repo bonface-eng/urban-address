@@ -301,6 +301,7 @@ export default function BranchOrderingPage() {
                       alt={product.name} 
                       fill
                       unoptimized={product.unit === 'STORE' && product.image?.toLowerCase().endsWith('.jfif')}
+                      onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = '/assets/logo.png'; }}
                       className={cn(
                         ['LOUNGE', 'STORE'].includes(product.unit) ? "object-contain bg-zinc-50 p-2" : "object-cover group-hover:scale-110 transition-transform duration-700",
                         !product.image && "p-8 md:p-16 opacity-10"
@@ -317,6 +318,7 @@ export default function BranchOrderingPage() {
                     <div className="p-3 md:p-6 flex flex-col flex-1 justify-between gap-3 md:gap-6">
                       <div className="space-y-0.5 md:space-y-1">
                         <h4 className="text-[10px] md:text-sm font-black text-zinc-900 uppercase tracking-tight leading-tight line-clamp-2">{product.name}</h4>
+                        {product.description && <p className="text-[8px] md:text-[10px] text-zinc-500 line-clamp-2">{product.description}</p>}
                         {product.size && (
                           <span className="text-[8px] font-bold text-zinc-400 uppercase tracking-widest block">
                             {product.size}{product.sizeUnit || ''}

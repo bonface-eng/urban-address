@@ -30,7 +30,8 @@ import {
   ShoppingBag,
   FileText
 } from 'lucide-react';
-import { Order } from '@/lib/types';
+import { Order, ProductDepartment } from '@/lib/types';
+import { commitCartItemsWithDepartment } from '@/lib/pos/order-department';
 import { cn } from '@/lib/utils';
 import { useDb } from '@/lib/data';
 import { doc, updateDoc, writeBatch, collection, increment } from '@/lib/db';
@@ -151,12 +152,15 @@ export function RecallStoreDialog({
     setIsProcessing(true);
     
     try {
-      const items = (order.items || []).map(i => ({ ...i, status: 'COMMITTED' as const }));
+      const resolvedDepartment: ProductDepartment =
+        order.department === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE';
+      const items = commitCartItemsWithDepartment(order.items || [], resolvedDepartment);
       const batch = writeBatch(firestore);
       const orderRef = doc(firestore, 'orders', order.id!);
       
       batch.set(orderRef, {
         ...order,
+        department: resolvedDepartment,
         status: 'PAID',
         paymentMethod: 'MOBILE',
         paymentRef: code.toUpperCase().trim(),
@@ -211,9 +215,13 @@ export function RecallStoreDialog({
       const heldRef = doc(firestore, 'users', activeCashierId, 'held_bills', order.id!);
       batch.delete(heldRef);
 
+      const resolvedDepartment: ProductDepartment =
+        order.department === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE';
       const masterOrderRef = doc(firestore, 'orders', order.id!);
       batch.set(masterOrderRef, {
         ...order,
+        department: resolvedDepartment,
+        items: commitCartItemsWithDepartment(order.items || [], resolvedDepartment),
         status: 'CANCELLED',
         voidReason: finalReason,
         cancelledAt: Date.now(),

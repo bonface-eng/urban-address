@@ -1,5 +1,7 @@
 'use server';
 
+import { revalidateTag } from 'next/cache';
+
 import { S3Client, PutObjectCommand, HeadBucketCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import * as admin from '@/lib/db/admin';
 import { getDbAdmin } from '@/lib/db/admin';
@@ -28,7 +30,7 @@ async function fileToBuffer(file: File): Promise<Buffer> {
     }
     return Buffer.concat(chunks.map((c) => Buffer.from(c)));
   }
-  return Buffer.from(await new Response(file as any).text());
+  return Buffer.from(await new Response(file as any).arrayBuffer());
 }
 
 function isR2Configured(): boolean {
@@ -71,7 +73,7 @@ function getR2Client() {
   });
 }
 
-async function authorizeStaffUpload(idToken?: string | null): Promise<void> {
+async function authorizeStaffUpload(idToken?: string | null, productImage = false): Promise<void> {
   if (process.env.VITEST) return;
 
   const supaAdmin = getSupabaseAdminClient();
@@ -99,9 +101,44 @@ async function authorizeStaffUpload(idToken?: string | null): Promise<void> {
   if (profileRow?.disabled || !['active', null, undefined].includes(profileRow?.status) || !approved) {
     throw new Error('ACCOUNT_DISABLED');
   }
-  if (profileRow?.id === PRIMARY_SUPER_ADMIN_ID || profileRow?.is_super_admin === true ||
-    (profileRow?.account_type === 'STAFF' && role !== 'CLIENT')) return;
-  throw new Error('UPLOAD_AUTH_REQUIRED');
+  if (profileRow?.id === PRIMARY_SUPER_ADMIN_ID || profileRow?.is_super_admin === true || role === 'SUPER_ADMIN') return;
+  if (profileRow?.account_type !== 'STAFF' || role === 'CLIENT' || !role) {
+    throw new Error('UPLOAD_AUTH_REQUIRED');
+  }
+  if (!productImage) return;
+
+  // Product image writes follow the same server-managed catalog permission as
+  // product edits. A general staff account is not sufficient for this action.
+  const { data: catalogPermission, error: permissionError } = await supaAdmin
+    .from('role_permissions')
+    .select('access_level')
+    .eq('role_id', role)
+    .eq('permission_id', 'inventory.edit')
+    .maybeSingle();
+  if (permissionError || !['edit', 'manage'].includes(String(catalogPermission?.access_level || '').toLowerCase())) {
+    throw new Error('UPLOAD_AUTH_REQUIRED');
+  }
+}
+
+function hasValidImageSignature(buffer: Buffer, mimeType: string): boolean {
+  if (mimeType === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (mimeType === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (mimeType === 'image/gif') return buffer.subarray(0, 6).toString('ascii').match(/^GIF8[79]a$/) !== null;
+  if (mimeType === 'image/webp') return buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (mimeType === 'image/avif') return buffer.subarray(4, 8).toString('ascii') === 'ftyp' && /^(avif|avis|mif1)$/.test(buffer.subarray(8, 12).toString('ascii'));
+  return false;
+}
+
+/** Refresh shared website catalogue caches after an authorized product edit. */
+export async function refreshProductCatalogueCache(): Promise<boolean> {
+  try {
+    await authorizeStaffUpload(null, true);
+    revalidateTag('public-catalogue-v4');
+    revalidateTag('public-product-v3');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -163,17 +200,19 @@ export async function uploadImageToR2(formData: FormData) {
     if (!extension) throw new Error('R2_IMAGE_TYPE_NOT_SUPPORTED');
     if (file.size <= 0 || file.size > 8 * 1024 * 1024) throw new Error('R2_IMAGE_SIZE_LIMIT_8MB');
 
-    await authorizeStaffUpload(formData.get('idToken') as string | null);
-
     const requestedCategory = String(formData.get('category') || 'products').toLowerCase();
+    const isProductImage = !['profile', 'profiles', 'system', 'branding', 'banner'].includes(requestedCategory);
+    await authorizeStaffUpload(formData.get('idToken') as string | null, isProductImage);
+
     const folder =
       requestedCategory === 'profile' || requestedCategory === 'profiles'
         ? 'profile'
         : requestedCategory === 'system' || requestedCategory === 'branding' || requestedCategory === 'banner'
           ? 'system'
           : 'products';
-    const key = `${folder}/${Date.now()}-${Math.random().toString(36).substring(7)}.${extension}`;
     const buffer = await fileToBuffer(file);
+    if (!hasValidImageSignature(buffer, file.type)) throw new Error('R2_IMAGE_CONTENT_INVALID');
+    const key = `${folder}/${Date.now()}-${Math.random().toString(36).substring(7)}.${extension}`;
 
     if (isR2Configured() || process.env.VITEST) {
       const r2 = getR2Client();
