@@ -59,6 +59,20 @@ describe('Master Catalog Operations', () => {
     expect(actionButtons && actionButtons.length).toBeGreaterThan(0);
   });
 
+  it('counts review flags from the camel-cased inventory row', () => {
+    mockUseCollection.mockReturnValue({
+      data: [{
+        id: 'review-item', name: 'Barcode Review Item', unit: 'STORE', category: 'Other',
+        price: 500, stockLevel: 2, minStock: 1, needsReview: true, reviewNotes: 'Barcode needs review',
+      }],
+      loading: false,
+    });
+
+    render(<InventoryCatalogue />);
+
+    expect(screen.getByRole('button', { name: 'Needs Review (1)' })).toBeInTheDocument();
+  });
+
   it('runs the stocktake recovery through the authenticated database function', async () => {
     mockUseProfile.mockReturnValue({
       isSuperAdmin: true,

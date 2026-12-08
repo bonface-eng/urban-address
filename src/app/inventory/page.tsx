@@ -483,8 +483,8 @@ export default function InventoryCatalogue() {
         item.unit === 'CARWASH' ? 'UNLIMITED' : (item.stockLevel !== null && item.stockLevel !== undefined ? item.stockLevel : 'UNSET'),
         item.minStock || 0,
         itemVal,
-        `"${(item as any).needs_review ? 'YES' : 'NO'}"`,
-        `"${((item as any).review_notes || '').replace(/"/g, '""')}"`,
+        `"${item.needsReview ? 'YES' : 'NO'}"`,
+        `"${(item.reviewNotes || '').replace(/"/g, '""')}"`,
         `"${statusStr}"`
       ].join(',');
     });
@@ -607,7 +607,7 @@ export default function InventoryCatalogue() {
       } else if (stockStatusFilter === 'MISSING_IMAGE') {
         matchesStatus = !inventoryImage(item);
       } else if (stockStatusFilter === 'NEEDS_REVIEW') {
-        matchesStatus = (item as any).needs_review === true;
+        matchesStatus = item.needsReview === true;
       }
 
       return matchesUnit && matchesDepartment && matchesCategory && matchesSearch && matchesStatus;
@@ -647,7 +647,7 @@ export default function InventoryCatalogue() {
     const outOfStockItems = activeItems.filter(i => i.unit !== 'CARWASH' && i.stockLevel !== null && (i.stockLevel || 0) === 0);
     const needsPriceItems = activeItems.filter(i => i.price === null || i.price === undefined || i.price <= 0);
     const needsStockItems = activeItems.filter(i => i.unit !== 'CARWASH' && (i.stockLevel === null || i.stockLevel === undefined));
-    const needsReviewItems = activeItems.filter(i => (i as any).needs_review === true);
+    const needsReviewItems = activeItems.filter(i => i.needsReview === true);
     const missingImageItems = activeItems.filter(i => !inventoryImage(i));
 
     let totalValue = 0;

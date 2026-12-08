@@ -139,8 +139,8 @@ export interface Product {
   commissionNightShift?: number;
   track_stock?: boolean;
   is_active?: boolean;
-  needs_review?: boolean;
-  review_notes?: string;
+  needsReview?: boolean;
+  reviewNotes?: string;
   sourceRef?: string;
   source_category?: string;
   // Stock Take Fields
