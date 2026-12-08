@@ -300,6 +300,7 @@ export default function BranchOrderingPage() {
                       src={product.image || '/assets/logo.png'} 
                       alt={product.name} 
                       fill
+                      unoptimized={product.unit === 'STORE' && product.image?.toLowerCase().endsWith('.jfif')}
                       className={cn(
                         ['LOUNGE', 'STORE'].includes(product.unit) ? "object-contain bg-zinc-50 p-2" : "object-cover group-hover:scale-110 transition-transform duration-700",
                         !product.image && "p-8 md:p-16 opacity-10"
