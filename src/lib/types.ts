@@ -141,7 +141,7 @@ export interface Product {
   is_active?: boolean;
   needs_review?: boolean;
   review_notes?: string;
-  source_ref?: string;
+  sourceRef?: string;
   source_category?: string;
   // Stock Take Fields
   lastCountedStock?: number | null;

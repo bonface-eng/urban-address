@@ -234,7 +234,7 @@ export default function InventoryCatalogue() {
 
   const storeStocktakeRestoreCount = useMemo(() =>
     inventory?.filter(item => item.unit === 'STORE'
-      && item.source_ref?.startsWith('INVENTORY-PDF:STORE:')
+      && item.sourceRef?.startsWith('INVENTORY-PDF:STORE:')
       && item.department !== 'STORE').length ?? 0,
   [inventory]);
   const canRestoreStoreStocktake = isSuperAdmin

@@ -68,7 +68,7 @@ describe('Master Catalog Operations', () => {
     mockUseCollection.mockReturnValue({
       data: [{
         id: 'product-1', name: 'Oto Degreaser', unit: 'STORE', department: 'AUTO_ACCESSORIES',
-        source_ref: 'INVENTORY-PDF:STORE:source-1', category: 'Car Care', price: 650, stockLevel: 3, minStock: 5,
+        sourceRef: 'INVENTORY-PDF:STORE:source-1', category: 'Car Care', price: 650, stockLevel: 3, minStock: 5,
       }],
       loading: false,
     });
