@@ -1,5 +1,7 @@
 # Urban Address product classification audit
 
+> Recovery update: department assignments for the 158 products in the 2026-12-06 Store stocktake are superseded by [the inventory recovery reconciliation](STORE_INVENTORY_RECOVERY_2026-12-06.md). The stocktake's Unit column identifies all 158 as `STORE`; the recovery migration returns previously reclassified or review-only rows to Store. Other products are unaffected.
+
 Audit basis: current 2026-12-06 inventory source snapshot, existing import reconciliation, current product names/categories, and visual review of all 158 supplied image files.
 
 ## Existing catalog review
@@ -197,7 +199,7 @@ Unmatched/ambiguous supplied images:
 - The source inventory rows retain their product IDs, stock, price, cost, barcode and transaction relationships. The migration updates only department/category metadata and review flags for the explicitly unresolved rows.
 - Existing Store drinks and food remain Store products because the source inventory reconciliation explicitly records them as Store stock. No beverage was moved to Lounge based on product type alone.
 - Auto product rows remain in the existing Store stock and register infrastructure with an authoritative separate department field, so department separation does not create replacement products or rewrite historical sales.
-- Rows marked `REVIEW` are omitted from Store and Auto POS catalogs until an administrator sets their department.
+- At the time of this audit, rows marked `REVIEW` were omitted from Store and Auto POS catalogs. The recovery reconciliation resolves their department as `STORE` from the authoritative stocktake; source category and image uncertainties remain documented separately.
 
 ## Preserved legacy catalog exception
 

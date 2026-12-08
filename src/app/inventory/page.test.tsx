@@ -4,6 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import InventoryCatalogue from './page';
 import { mockUseCollection, mockUseProfile } from '@/test/setup';
 
+const { mockRecoveryRpc } = vi.hoisted(() => ({ mockRecoveryRpc: vi.fn() }));
+vi.mock('@/lib/supabase/client', () => ({
+  getSupabaseBrowserClient: () => ({ rpc: mockRecoveryRpc }),
+}));
+
 describe('Master Catalog Operations', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/inventory');
@@ -52,5 +57,28 @@ describe('Master Catalog Operations', () => {
     const row = screen.getByText(/Scrap Item/i).closest('tr');
     const actionButtons = row?.querySelectorAll('button');
     expect(actionButtons && actionButtons.length).toBeGreaterThan(0);
+  });
+
+  it('runs the stocktake recovery through the authenticated database function', async () => {
+    mockUseProfile.mockReturnValue({
+      isSuperAdmin: true,
+      profile: { uid: 'admin', role: 'SUPER_ADMIN' },
+      role: 'SUPER_ADMIN'
+    } as any);
+    mockUseCollection.mockReturnValue({
+      data: [{
+        id: 'product-1', name: 'Oto Degreaser', unit: 'STORE', department: 'AUTO_ACCESSORIES',
+        source_ref: 'INVENTORY-PDF:STORE:source-1', category: 'Car Care', price: 650, stockLevel: 3, minStock: 5,
+      }],
+      loading: false,
+    });
+    mockRecoveryRpc.mockResolvedValue({ data: 1, error: null });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<InventoryCatalogue />);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore 1 Store stocktake products' }));
+
+    await waitFor(() => expect(mockRecoveryRpc).toHaveBeenCalledWith('restore_store_inventory_20261206'));
+    expect(screen.queryByRole('button', { name: 'Restore 1 Store stocktake products' })).not.toBeInTheDocument();
   });
 });

@@ -84,6 +84,7 @@ import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
 import { collection, query, orderBy, addDoc, where, doc, updateDoc, deleteDoc, getDocs, limit, writeBatch } from '@/lib/db';
 import { toast } from '@/hooks/use-toast';
 import { useProfile } from '@/hooks/use-profile';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ImageUpload } from '@/components/shared/image-upload';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
@@ -93,7 +94,7 @@ import Link from 'next/link';
 
 const CATEGORIES = ['Accessories', 'Oils', 'Cleaning', 'Tyres', 'Parts', 'Drinks', 'Food', 'Tobacco', 'Other'];
 const DEPARTMENT_CATEGORIES: Record<'STORE' | 'AUTO_ACCESSORIES', string[]> = {
-  STORE: ['Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Other'],
+  STORE: ['Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety', 'Other'],
   AUTO_ACCESSORIES: ['Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety'],
 };
 const inventoryImage = (item: Product) => item.unit === 'STORE'
@@ -128,6 +129,8 @@ export default function InventoryCatalogue() {
 
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('All');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState<ProductDepartment | 'ALL'>('ALL');
+  const [isRestoringStoreStocktake, setIsRestoringStoreStocktake] = useState(false);
+  const [storeStocktakeRestored, setStoreStocktakeRestored] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('name_asc');
   
   const [currentPage, setCurrentPage] = useState(1);
@@ -228,6 +231,41 @@ export default function InventoryCatalogue() {
   }, [firestore, profile?.uid]);
 
   const { data: inventory, loading: inventoryLoading, error: inventoryError } = useCollection<Product>(inventoryQuery);
+
+  const storeStocktakeRestoreCount = useMemo(() =>
+    inventory?.filter(item => item.unit === 'STORE'
+      && item.source_ref?.startsWith('INVENTORY-PDF:STORE:')
+      && item.department !== 'STORE').length ?? 0,
+  [inventory]);
+  const canRestoreStoreStocktake = isSuperAdmin
+    || ['ADMIN', 'MANAGER', 'SUPERVISOR'].includes(profile?.role || '');
+
+  const restoreStoreStocktake = async () => {
+    if (!canRestoreStoreStocktake || !storeStocktakeRestoreCount || isRestoringStoreStocktake) return;
+    const confirmed = window.confirm(
+      `Restore ${storeStocktakeRestoreCount} products from the 6 December 2026 Store stocktake? This only restores their Store department. Current prices, stock, categories, images and sales history will be preserved.`
+    );
+    if (!confirmed) return;
+
+    setIsRestoringStoreStocktake(true);
+    try {
+      const { data, error } = await getSupabaseBrowserClient().rpc('restore_store_inventory_20261206');
+      if (error) throw error;
+      setStoreStocktakeRestored(true);
+      toast({
+        title: 'Store inventory restored',
+        description: `${Number(data) || 0} stocktake products returned to the Store catalog.`,
+      });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Store inventory recovery failed',
+        description: error instanceof Error ? error.message : 'The database rejected the recovery. No stock changes were made.',
+      });
+    } finally {
+      setIsRestoringStoreStocktake(false);
+    }
+  };
 
   // Product sales analytics are subscribed only while a product detail sheet is open.
   // This keeps the totals live and avoids a one-time getDocs snapshot.
@@ -841,6 +879,7 @@ export default function InventoryCatalogue() {
 
         {activeUnitTab === 'STORE' && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Inventory department filter">
           {(['ALL', 'STORE', 'AUTO_ACCESSORIES'] as const).map(value => <Button key={value} type="button" size="sm" variant={selectedDepartmentFilter === value ? 'default' : 'outline'} onClick={() => { setSelectedDepartmentFilter(value); setSelectedCategoryFilter('All'); setCurrentPage(1); }} className="rounded-full text-[10px] font-bold uppercase tracking-widest">{value === 'ALL' ? 'All Store Departments' : value === 'STORE' ? 'Store' : 'Auto Accessories'}</Button>)}
+          {canRestoreStoreStocktake && storeStocktakeRestoreCount > 0 && !storeStocktakeRestored && <Button type="button" size="sm" variant="outline" onClick={restoreStoreStocktake} disabled={isRestoringStoreStocktake} className="rounded-full text-[10px] font-bold uppercase tracking-widest" aria-label={`Restore ${storeStocktakeRestoreCount} Store stocktake products`}>{isRestoringStoreStocktake ? 'Restoring…' : `Restore ${storeStocktakeRestoreCount} stocktake products`}</Button>}
         </div>}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-6 md:mb-8 ua-metric-strip">

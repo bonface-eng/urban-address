@@ -46,7 +46,7 @@ import { useTerminal } from '@/hooks/use-terminal';
 import { notifyCommittedSale } from '@/lib/telegram/client-notifications';
 
 const CATEGORIES: Record<'STORE' | 'AUTO_ACCESSORIES', string[]> = {
-  STORE: ['All', 'Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Other'],
+  STORE: ['All', 'Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety', 'Other'],
   AUTO_ACCESSORIES: ['All', 'Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety'],
 };
 
