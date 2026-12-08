@@ -99,6 +99,11 @@ export default function SalesHistoryPage() {
     }
     return 'ALL';
   });
+  const [filterDepartment, setFilterDepartment] = useState<'ALL' | 'STORE' | 'AUTO_ACCESSORIES'>(() => {
+    if (typeof window === 'undefined') return 'ALL';
+    const saved = localStorage.getItem('uax_sales_filter_department');
+    return saved === 'STORE' || saved === 'AUTO_ACCESSORIES' ? saved : 'ALL';
+  });
 
   const [datePreset, setDatePreset] = useState<DatePreset>(() => {
     if (typeof window !== 'undefined') {
@@ -129,11 +134,12 @@ export default function SalesHistoryPage() {
     if (mounted) {
       localStorage.setItem('uax_sales_active_tab', activeTab);
       localStorage.setItem('uax_sales_filter_unit', filterUnit);
+      localStorage.setItem('uax_sales_filter_department', filterDepartment);
       localStorage.setItem('uax_sales_date_preset', datePreset);
       localStorage.setItem('uax_sales_date_from', dateFrom);
       localStorage.setItem('uax_sales_date_to', dateTo);
     }
-  }, [activeTab, filterUnit, datePreset, dateFrom, dateTo, mounted]);
+  }, [activeTab, filterUnit, filterDepartment, datePreset, dateFrom, dateTo, mounted]);
 
   const ordersQuery = useMemoSupabase(() => {
     if (!firestore) return null;
@@ -173,6 +179,7 @@ export default function SalesHistoryPage() {
 
       const matchesUnit = filterUnit === 'ALL' || o.type === filterUnit;
       if (!matchesUnit) return false;
+      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && o.department !== filterDepartment) return false;
 
       const matchesSearch = !searchTerm || 
         o.id?.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -207,14 +214,14 @@ export default function SalesHistoryPage() {
 
       return true;
     });
-  }, [orders, searchTerm, filterUnit, datePreset, dateFrom, dateTo, isSuperAdmin, role, profile, activeTab, isAdmin, startOfToday, startOfMonth, dayOfWeek]);
+  }, [orders, searchTerm, filterUnit, filterDepartment, datePreset, dateFrom, dateTo, isSuperAdmin, role, profile, activeTab, isAdmin, startOfToday, startOfMonth, dayOfWeek]);
 
   const selectableFilteredOrders = filteredOrders.filter(order => order.status === 'PENDING' && Boolean(order.id));
   const allFilteredSelected = selectableFilteredOrders.length > 0 && selectableFilteredOrders.every(order => selectedOrderIds.includes(order.id!));
 
   useEffect(() => {
     setSelectedOrderIds([]);
-  }, [activeTab, filterUnit, searchTerm, datePreset, dateFrom, dateTo]);
+  }, [activeTab, filterUnit, filterDepartment, searchTerm, datePreset, dateFrom, dateTo]);
 
   // Pagination Logic
   const totalPages = Math.ceil(filteredOrders.length / itemsPerPage);
@@ -244,6 +251,7 @@ export default function SalesHistoryPage() {
       }
 
       if (filterUnit !== 'ALL' && order.type !== filterUnit) return false;
+      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && order.department !== filterDepartment) return false;
 
       const normalizedSearch = searchTerm.trim().toLowerCase();
       const matchesSearch = !normalizedSearch ||
@@ -279,7 +287,7 @@ export default function SalesHistoryPage() {
 
       return true;
     });
-  }, [orders, isSuperAdmin, role, profile, isAdmin, filterUnit, searchTerm, datePreset, dateFrom, dateTo, startOfToday, startOfMonth, dayOfWeek]);
+  }, [orders, isSuperAdmin, role, profile, isAdmin, filterUnit, filterDepartment, searchTerm, datePreset, dateFrom, dateTo, startOfToday, startOfMonth, dayOfWeek]);
 
   const stats = useMemo(() => {
     const paid = metricOrders.filter(order => order.status === 'PAID');
@@ -386,6 +394,9 @@ export default function SalesHistoryPage() {
             <UnitPill label="STORE" active={filterUnit === 'STORE'} onClick={() => { setFilterUnit('STORE'); setCurrentPage(1); }} icon={ShoppingBag} />
             <UnitPill label="CARWASH" active={filterUnit === 'CARWASH'} onClick={() => { setFilterUnit('CARWASH'); setCurrentPage(1); }} icon={Car} />
          </div>
+         {filterUnit === 'STORE' && <div className="flex gap-2" role="group" aria-label="Store sales department">
+           {(['ALL', 'STORE', 'AUTO_ACCESSORIES'] as const).map(department => <UnitPill key={department} label={department === 'ALL' ? 'ALL DEPARTMENTS' : department === 'STORE' ? 'STORE' : 'AUTO ACCESSORIES'} active={filterDepartment === department} onClick={() => { setFilterDepartment(department); setCurrentPage(1); }} icon={ShoppingBag} />)}
+         </div>}
          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto">
             <div className="flex gap-1.5 p-1.5 bg-white rounded-xl border border-zinc-100 shadow-sm overflow-x-auto no-scrollbar">
               {(['TODAY', 'YESTERDAY', 'THIS_WEEK', 'THIS_MONTH', 'ALL_TIME'] as DatePreset[]).map(p => (

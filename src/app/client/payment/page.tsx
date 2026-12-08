@@ -80,10 +80,18 @@ export default function ClientPaymentPage() {
       toast({ variant: 'destructive', title: 'Card payments unavailable', description: 'Visa card processing is not connected yet. Please choose M-Pesa, Airtel Money or cash on delivery.' });
       return;
     }
+    const departments = Array.from(new Set(items.map(item => item.department || item.unit)));
+    const units = Array.from(new Set(items.map(item => item.unit)));
+    if (departments.length !== 1 || units.length !== 1 || !['LOUNGE', 'STORE', 'AUTO_ACCESSORIES', 'CARWASH'].includes(departments[0])) {
+      toast({ variant: 'destructive', title: 'Separate department carts', description: 'Remove items from other departments and place each department order separately.' });
+      return;
+    }
     setIsSubmitting(true);
     try {
+      const orderDepartment = departments[0];
       const order = {
-        type: 'STORE',
+        type: units[0],
+        department: orderDepartment,
         status: 'PENDING',
         customerId: user!.uid,
         customerName: profile?.displayName || user!.displayName || user!.email || 'Customer',
@@ -95,6 +103,7 @@ export default function ClientPaymentPage() {
           quantity: Number(item.quantity),
           image: item.image || null,
           category: item.category || '',
+          department: orderDepartment,
           status: 'COMMITTED'
         })),
         total: subtotal,

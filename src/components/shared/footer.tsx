@@ -29,7 +29,8 @@ const WhatsAppIcon = ({ className }: { className?: string }) => (
 
 const departmentLinks = [
   { href: "/client/lounge", label: "Executive Lounge", icon: Coffee },
-  { href: "/client/store", label: "Auto Accessories", icon: ShoppingBag },
+  { href: "/client/store", label: "Store", icon: ShoppingBag },
+  { href: "/client/auto-accessories", label: "Auto Accessories", icon: ShoppingBag },
   { href: "/client/carwash", label: "Car Wash & Detailing", icon: Car },
 ];
 

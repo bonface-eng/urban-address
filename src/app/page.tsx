@@ -96,11 +96,16 @@ export default function RootLandingPage() {
     async function loadFeaturedCatalogues() {
       setInventoryLoading(true);
       setInventoryError(false);
-      const units: Department[] = ['LOUNGE', 'STORE', 'CARWASH'];
+      const units: { unit: Department; department: string }[] = [
+        { unit: 'LOUNGE', department: 'LOUNGE' },
+        { unit: 'STORE', department: 'STORE' },
+        { unit: 'STORE', department: 'AUTO_ACCESSORIES' },
+        { unit: 'CARWASH', department: 'CARWASH' },
+      ];
 
-      const responses = await Promise.all(units.map(async (unit) => {
+      const responses = await Promise.all(units.map(async ({ unit, department }) => {
         try {
-          const params = new URLSearchParams({ unit, page: '1', pageSize: '4', sort: 'name' });
+          const params = new URLSearchParams({ unit, department, page: '1', pageSize: '4', sort: 'name' });
           const response = await fetch('/api/public/catalogue?' + params.toString(), {
             signal: controller.signal,
             cache: 'no-store',
@@ -137,10 +142,17 @@ export default function RootLandingPage() {
     },
     {
       id: 'store',
-      title: 'Auto essentials',
-      description: 'Accessories and vehicle-care essentials.',
+      title: 'Store',
+      description: 'Everyday drinks, food and useful essentials.',
       href: '/client/store',
-      items: inventory.filter((item) => item.unit === 'STORE').slice(0, 4),
+      items: inventory.filter((item) => item.unit === 'STORE' && item.department === 'STORE').slice(0, 4),
+    },
+    {
+      id: 'auto-accessories',
+      title: 'Auto Accessories',
+      description: 'Accessories and vehicle-care essentials.',
+      href: '/client/auto-accessories',
+      items: inventory.filter((item) => item.unit === 'STORE' && item.department === 'AUTO_ACCESSORIES').slice(0, 4),
     },
     {
       id: 'carwash',
@@ -161,7 +173,10 @@ export default function RootLandingPage() {
       toast({ variant: 'destructive', title: 'Sold out', description: 'This item is currently unavailable.' });
       return;
     }
-    addToCart(product);
+    if (!addToCart(product)) {
+      toast({ variant: 'destructive', title: 'One department per cart', description: 'Finish or clear your current cart before adding an item from another department.' });
+      return;
+    }
     toast({ title: 'Added to cart', description: product.name });
   };
 

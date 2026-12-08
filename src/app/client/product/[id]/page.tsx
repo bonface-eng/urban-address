@@ -99,7 +99,10 @@ export default function ProductDetailPage() {
       });
       return;
     }
-    addToCart(product, quantity);
+    if (!addToCart(product, quantity)) {
+      toast({ variant: 'destructive', title: 'One department per cart', description: 'Finish or clear your current cart before adding an item from another department.' });
+      return;
+    }
     toast({
       title: "Order Updated",
       description: `${quantity}x ${product.name} has been added.`

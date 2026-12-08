@@ -10,7 +10,7 @@ export interface CartItem extends Product {
 
 interface CartContextType {
   items: CartItem[];
-  addToCart: (product: Product, quantity?: number) => void;
+  addToCart: (product: Product, quantity?: number) => boolean;
   removeFromCart: (id: string) => void;
   updateQuantity: (id: string, delta: number) => void;
   clearCart: () => void;
@@ -64,7 +64,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, isLoaded]);
 
   const addToCart = useCallback((product: Product, quantity: number = 1) => {
-    if (!product.id || !Number.isFinite(quantity) || quantity <= 0) return;
+    if (!product.id || !Number.isFinite(quantity) || quantity <= 0) return false;
+    const department = product.department || product.unit;
+    if (items.some(item => (item.department || item.unit) !== department || item.unit !== product.unit)) return false;
     setItems(prev => {
       const existing = prev.find(i => i.id === product.id);
       const maxQuantity = product.unit === 'CARWASH'
@@ -78,7 +80,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       return [...prev, { ...product, quantity: Math.min(maxQuantity, Math.floor(quantity)) }];
     });
-  }, []);
+    return true;
+  }, [items]);
 
   const removeFromCart = useCallback((id: string) => {
     setItems(prev => prev.filter(i => i.id !== id));

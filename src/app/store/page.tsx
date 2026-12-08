@@ -29,7 +29,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useDb, useUser, useCollection, useMemoSupabase, errorEmitter, FirestorePermissionError } from '@/lib/data';
 import { collection, query, where, addDoc, doc, getDoc, updateDoc, orderBy, limit, writeBatch, setDoc, increment } from '@/lib/db';
-import { Product, Order, OrderItem, UserProfile } from '@/lib/types';
+import { Product, Order, OrderItem, UserProfile, ProductDepartment } from '@/lib/types';
 import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
 import { HardwareService } from '@/lib/hardware-service';
 import { toast } from '@/hooks/use-toast';
@@ -45,7 +45,10 @@ import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { useTerminal } from '@/hooks/use-terminal';
 import { notifyCommittedSale } from '@/lib/telegram/client-notifications';
 
-const CATEGORIES = ['All', 'Accessories', 'Oils', 'Cleaning', 'Tyres', 'Parts'];
+const CATEGORIES: Record<'STORE' | 'AUTO_ACCESSORIES', string[]> = {
+  STORE: ['All', 'Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Other'],
+  AUTO_ACCESSORIES: ['All', 'Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety'],
+};
 
 export default function StorePOS() {
   const firestore = useDb();
@@ -57,6 +60,7 @@ export default function StorePOS() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [activeCategory, setActiveCategory] = useState('All');
+  const [activeDepartment, setActiveDepartment] = useState<'STORE' | 'AUTO_ACCESSORIES'>('STORE');
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'CART' | 'PAYMENT' | 'SUCCESS' | 'RECALL'>('CART');
   const [searchTerm, setSearchTerm] = useState('');
@@ -78,7 +82,8 @@ export default function StorePOS() {
       try {
         const parsed = JSON.parse(saved);
         if (parsed.cart) setCart(parsed.cart);
-        if (parsed.activeCategory) setActiveCategory(parsed.activeCategory);
+        if (parsed.activeDepartment === 'AUTO_ACCESSORIES' || parsed.activeDepartment === 'STORE') setActiveDepartment(parsed.activeDepartment);
+        if (parsed.activeCategory && CATEGORIES[parsed.activeDepartment === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE'].includes(parsed.activeCategory)) setActiveCategory(parsed.activeCategory);
         if (parsed.searchTerm) setSearchTerm(parsed.searchTerm);
         if (parsed.editingOrderId) setEditingOrderId(parsed.editingOrderId);
         if (parsed.checkoutStep) setCheckoutStep(parsed.checkoutStep);
@@ -91,22 +96,31 @@ export default function StorePOS() {
     setIsHydrated(true);
   }, []);
 
+  useEffect(() => {
+    const department = new URLSearchParams(window.location.search).get('department');
+    if (department === 'AUTO_ACCESSORIES' || department === 'STORE') setActiveDepartment(department);
+  }, []);
+
   // Save state on change
   useEffect(() => {
     if (!isHydrated) return;
     const state = {
-      cart, activeCategory, searchTerm,
+      cart, activeCategory, activeDepartment, searchTerm,
       editingOrderId, checkoutStep, selectedCustomer, isCartOpen
     };
     sessionStorage.setItem('uax_store_state', JSON.stringify(state));
-  }, [cart, activeCategory, searchTerm, editingOrderId, checkoutStep, selectedCustomer, isCartOpen, isHydrated]);
+  }, [cart, activeCategory, activeDepartment, searchTerm, editingOrderId, checkoutStep, selectedCustomer, isCartOpen, isHydrated]);
 
   const isAuthorized = isSuperAdmin || role === 'ADMIN' || role === 'MANAGER' || role === 'SUPERVISOR' || (role === 'CASHIER');
 
   const productsQuery = useMemoSupabase(() => {
     if (!firestore) return null;
-    return query(collection(firestore, 'inventory'), where('unit', '==', 'STORE'));
-  }, [firestore]);
+    return query(
+      collection(firestore, 'inventory'),
+      where('unit', '==', 'STORE'),
+      where('department', '==', activeDepartment)
+    );
+  }, [firestore, activeDepartment]);
 
   const ordersBaseQuery = useMemoSupabase(() => {
     if (!firestore || !activeCashier?.uid) return null;
@@ -114,7 +128,7 @@ export default function StorePOS() {
       collection(firestore, 'users', activeCashier.uid, 'held_bills'),
       where('type', '==', 'STORE')
     );
-  }, [firestore, activeCashier?.uid]);
+  }, [firestore, activeCashier?.uid, activeDepartment]);
 
   const { startOfToday } = useBusinessClock();
   const todayOrdersQuery = useMemoSupabase(() => {
@@ -122,10 +136,11 @@ export default function StorePOS() {
     return query(
       collection(firestore, 'orders'),
       where('type', '==', 'STORE'),
+      where('department', '==', activeDepartment),
       where('timestamp', '>=', startOfToday),
       where('status', '==', 'PAID')
     );
-  }, [firestore, startOfToday]);
+  }, [firestore, startOfToday, activeDepartment]);
 
   const { data: products, loading: productsLoading, error: productsError } = useCollection<Product>(productsQuery);
   const { data: rawPendingOrders } = useCollection<Order>(ordersBaseQuery);
@@ -133,7 +148,9 @@ export default function StorePOS() {
 
   const pendingOrders = useMemo(() => {
     if (!rawPendingOrders) return [];
-    const base = [...rawPendingOrders].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    const base = [...rawPendingOrders]
+      .filter(order => order.department === activeDepartment || (!order.department && activeDepartment === 'STORE'))
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     if (!recallSearch) return base;
     return base.filter(o => o.id?.toLowerCase().includes(recallSearch.toLowerCase()));
   }, [rawPendingOrders, recallSearch]);
@@ -141,13 +158,15 @@ export default function StorePOS() {
   const filteredProducts = useMemo(() => {
     if (!products) return [];
     return products.filter(p => {
+      const matchesDepartment = (p.department ?? 'STORE') === activeDepartment;
       const matchesCategory = activeCategory === 'All' || p.category === activeCategory;
       const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return matchesCategory && matchesSearch;
+      return matchesDepartment && matchesCategory && matchesSearch;
     });
-  }, [products, activeCategory, searchTerm]);
+  }, [products, activeCategory, activeDepartment, searchTerm]);
 
   const addToCart = (product: Product) => {
+    if ((product.department ?? 'STORE') !== activeDepartment || product.unit !== 'STORE') return;
     if (product.price === null || product.price === undefined || product.price <= 0) {
       toast({
         variant: "destructive",
@@ -168,7 +187,7 @@ export default function StorePOS() {
         newCart[existingIdx] = { ...newCart[existingIdx], quantity: newCart[existingIdx].quantity + 1 };
         return newCart;
       }
-      return [...prev, { productId: product.id!, name: product.name, price: product.price!, quantity: 1, category: product.category, status: 'DRAFT' }];
+      return [...prev, { productId: product.id!, department: activeDepartment, name: product.name, price: product.price!, quantity: 1, category: product.category, status: 'DRAFT' }];
     });
     setCheckoutStep('CART');
   };
@@ -212,11 +231,16 @@ export default function StorePOS() {
 
   const handleHoldBill = () => {
     if (!firestore || !activeCashier || cart.length === 0) return;
+    if (!products || cart.some(item => !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
+      toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before holding this bill.' });
+      return;
+    }
     
     setIsProcessing(true);
     const items = cart.map(i => ({ ...i, status: 'COMMITTED' as const }));
     const orderData = {
       type: 'STORE' as const,
+      department: activeDepartment as ProductDepartment,
       status: 'PENDING' as const,
       total: calculateCartTotal(items),
       cashierId: activeCashier.uid,
@@ -255,10 +279,15 @@ export default function StorePOS() {
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
     if (!firestore || !activeCashier || cart.length === 0) return;
+    if (!products || cart.some(item => !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
+      toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before checkout.' });
+      return;
+    }
     setIsProcessing(true);
     const totalValue = calculateCartTotal(cart);
     const orderData = {
       type: 'STORE' as const,
+      department: activeDepartment as ProductDepartment,
       status: 'PAID' as const,
       total: totalValue,
       paymentMethod: method,
@@ -438,7 +467,7 @@ export default function StorePOS() {
         <div className="flex-1 flex flex-col gap-6 overflow-hidden">
           <header className="space-y-4 px-1 shrink-0">
             <div className="flex items-center justify-between">
-              <h1 className="text-xl font-bold font-headline uppercase text-zinc-900">Store</h1>
+              <h1 className="text-xl font-bold font-headline uppercase text-zinc-900">{activeDepartment === 'STORE' ? 'Store' : 'Auto Accessories'}</h1>
               <div className="flex items-center gap-2">
                 <button onClick={() => setIsReportOpen(true)} className="h-10 px-5 border border-zinc-100 text-[10px] font-black uppercase tracking-widest gap-2 bg-white shadow-sm hover:text-primary transition-all rounded-xl flex items-center">
                   <BarChart3 className="w-4 h-4 text-primary" /> Reports
@@ -451,6 +480,27 @@ export default function StorePOS() {
                 </button>
               </div>
             </div>
+            <div className="flex gap-2" role="group" aria-label="Product department">
+              {(['STORE', 'AUTO_ACCESSORIES'] as const).map((department) => (
+                <Button
+                  key={department}
+                  type="button"
+                  variant={activeDepartment === department ? 'default' : 'outline'}
+                  className="h-9 rounded-full px-4 text-[10px] font-bold uppercase tracking-widest"
+                  onClick={() => {
+                    if (cart.length) {
+                      toast({ title: 'Finish the current cart first', description: 'Clear or complete the cart before switching departments.' });
+                      return;
+                    }
+                    setActiveDepartment(department);
+                    setActiveCategory('All');
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('department', department);
+                    window.history.replaceState({}, '', url);
+                  }}
+                >{department === 'STORE' ? 'Store' : 'Auto Accessories'}</Button>
+              ))}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
               <div className="md:col-span-6 relative">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
@@ -461,7 +511,7 @@ export default function StorePOS() {
               </div>
             </div>
             <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {CATEGORIES.map(cat => (
+              {CATEGORIES[activeDepartment].map(cat => (
                 <Button key={cat} variant={activeCategory === cat ? 'default' : 'ghost'} onClick={() => setActiveCategory(cat)} className={cn("h-8 rounded-full px-5 text-[10px] font-bold uppercase tracking-widest", activeCategory === cat ? "bg-primary text-white" : "bg-white text-zinc-500 border border-zinc-50")}>
                   {cat}
                 </Button>

@@ -407,7 +407,7 @@ const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
     'created_at_ms', 'updated_at_ms',
   ]),
   orders: new Set([
-    'id', 'firebase_id', 'type', 'job_type', 'status', 'prep_status', 'kitchen_status',
+    'id', 'firebase_id', 'type', 'department', 'job_type', 'status', 'prep_status', 'kitchen_status',
     'total', 'discount', 'tip', 'tax', 'payment_method', 'cashier_id', 'cashier_name',
     'terminal_id', 'terminal_name', 'register_session_id', 'commission', 'customer_id',
     'customer_name', 'customer_email', 'customer_phone', 'fulfilment', 'delivery_address',
@@ -424,7 +424,7 @@ const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
     'carpet_dimensions', 'raw_data',
   ]),
   user_held_bills: new Set([
-    'id', 'firebase_id', 'user_id', 'cashier_uid', 'type', 'job_type', 'status', 'prep_status',
+    'id', 'firebase_id', 'user_id', 'cashier_uid', 'type', 'department', 'job_type', 'status', 'prep_status',
     'total', 'discount', 'tip', 'tax', 'payment_method', 'cashier_id', 'cashier_name',
     'terminal_id', 'terminal_name', 'register_session_id', 'commission', 'customer_id',
     'customer_name', 'customer_phone', 'branch_id', 'branch_name', 'items', 'plate_number',

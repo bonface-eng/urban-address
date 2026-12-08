@@ -78,7 +78,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
-import { Product, BusinessUnit, Order } from '@/lib/types';
+import { Product, BusinessUnit, Order, ProductDepartment } from '@/lib/types';
 import { isCarwashServiceType, resolveCarwashServiceType, type CarwashServiceType } from '@/lib/carwash-service-type';
 import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
 import { collection, query, orderBy, addDoc, where, doc, updateDoc, deleteDoc, getDocs, limit, writeBatch } from '@/lib/db';
@@ -87,9 +87,18 @@ import { useProfile } from '@/hooks/use-profile';
 import { ImageUpload } from '@/components/shared/image-upload';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
+import { getStoreProductImage } from '@/lib/store-product-images';
+import { getLoungeProductImage } from '@/lib/lounge-product-images';
 import Link from 'next/link';
 
 const CATEGORIES = ['Accessories', 'Oils', 'Cleaning', 'Tyres', 'Parts', 'Drinks', 'Food', 'Tobacco', 'Other'];
+const DEPARTMENT_CATEGORIES: Record<'STORE' | 'AUTO_ACCESSORIES', string[]> = {
+  STORE: ['Beverages', 'Food & Snacks', 'Electronics', 'Home & Personal', 'Other'],
+  AUTO_ACCESSORIES: ['Car Care', 'Car Accessories', 'Vehicle Parts', 'Vehicle Safety'],
+};
+const inventoryImage = (item: Product) => item.unit === 'STORE'
+  ? getStoreProductImage(item)
+  : item.unit === 'LOUNGE' ? getLoungeProductImage(item) : item.image;
 
 type StockStatusFilter = 'ALL' | 'IN_STOCK' | 'LOW' | 'OUT' | 'NEEDS_PRICE' | 'NEEDS_STOCK' | 'NEEDS_REVIEW' | 'MISSING_IMAGE' | 'ARCHIVED';
 type SortOption = 'name_asc' | 'name_desc' | 'price_desc' | 'price_asc' | 'stock_asc' | 'stock_desc' | 'value_desc';
@@ -118,6 +127,7 @@ export default function InventoryCatalogue() {
   });
 
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('All');
+  const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState<ProductDepartment | 'ALL'>('ALL');
   const [sortBy, setSortBy] = useState<SortOption>('name_asc');
   
   const [currentPage, setCurrentPage] = useState(1);
@@ -181,6 +191,7 @@ export default function InventoryCatalogue() {
   const [minStock, setMinStock] = useState('');
   const [barcode, setBarcode] = useState('');
   const [unit, setUnit] = useState<BusinessUnit>('STORE');
+  const [department, setDepartment] = useState<ProductDepartment>('STORE');
   const [imageUrl, setImageUrl] = useState('');
 
   // Service Form State
@@ -281,6 +292,7 @@ export default function InventoryCatalogue() {
       setMinStock(String(item.minStock));
       setBarcode(item.barcode || '');
       setUnit(item.unit);
+      setDepartment(item.department || (item.unit === 'LOUNGE' ? 'LOUNGE' : 'STORE'));
       setImageUrl(item.image || '');
     }
   }, [inventory, editingItem?.id]);
@@ -530,6 +542,7 @@ export default function InventoryCatalogue() {
     
     return inventory.filter(item => {
       const matchesUnit = item.unit === activeUnitTab;
+      const matchesDepartment = activeUnitTab !== 'STORE' || selectedDepartmentFilter === 'ALL' || item.department === selectedDepartmentFilter;
 
       if (stockStatusFilter === 'ARCHIVED') {
         if (!item.archived || !matchesUnit) return false;
@@ -554,12 +567,12 @@ export default function InventoryCatalogue() {
       } else if (stockStatusFilter === 'NEEDS_STOCK') {
         matchesStatus = item.unit !== 'CARWASH' && (item.stockLevel === null || item.stockLevel === undefined);
       } else if (stockStatusFilter === 'MISSING_IMAGE') {
-        matchesStatus = !item.image && !(item as any).image_url;
+        matchesStatus = !inventoryImage(item);
       } else if (stockStatusFilter === 'NEEDS_REVIEW') {
         matchesStatus = (item as any).needs_review === true;
       }
 
-      return matchesUnit && matchesCategory && matchesSearch && matchesStatus;
+      return matchesUnit && matchesDepartment && matchesCategory && matchesSearch && matchesStatus;
     }).sort((a, b) => {
       switch (sortBy) {
         case 'name_asc': return a.name.localeCompare(b.name);
@@ -572,7 +585,7 @@ export default function InventoryCatalogue() {
         default: return 0;
       }
     });
-  }, [inventory, searchTerm, activeUnitTab, selectedCategoryFilter, stockStatusFilter, sortBy]);
+  }, [inventory, searchTerm, activeUnitTab, selectedDepartmentFilter, selectedCategoryFilter, stockStatusFilter, sortBy]);
 
   const totalPages = Math.ceil(filteredInventory.length / itemsPerPage);
   const paginatedInventory = useMemo(() => {
@@ -588,7 +601,7 @@ export default function InventoryCatalogue() {
       outOfStockItems: [], categoryValues: {} as Record<string, number>
     };
 
-    const unitInventory = inventory.filter(i => i.unit === activeUnitTab);
+    const unitInventory = inventory.filter(i => i.unit === activeUnitTab && (activeUnitTab !== 'STORE' || selectedDepartmentFilter === 'ALL' || i.department === selectedDepartmentFilter));
     const activeItems = unitInventory.filter(i => !i.archived);
     const archivedItems = unitInventory.filter(i => i.archived);
     
@@ -597,7 +610,7 @@ export default function InventoryCatalogue() {
     const needsPriceItems = activeItems.filter(i => i.price === null || i.price === undefined || i.price <= 0);
     const needsStockItems = activeItems.filter(i => i.unit !== 'CARWASH' && (i.stockLevel === null || i.stockLevel === undefined));
     const needsReviewItems = activeItems.filter(i => (i as any).needs_review === true);
-    const missingImageItems = activeItems.filter(i => !i.image && !(i as any).image_url);
+    const missingImageItems = activeItems.filter(i => !inventoryImage(i));
 
     let totalValue = 0;
     let totalCost = 0;
@@ -621,7 +634,7 @@ export default function InventoryCatalogue() {
       totalValue, totalCost, estProfit: totalValue - totalCost,
       lowStockItems, outOfStockItems, categoryValues
     };
-  }, [inventory, activeUnitTab]);
+  }, [inventory, activeUnitTab, selectedDepartmentFilter]);
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -632,6 +645,13 @@ export default function InventoryCatalogue() {
     
     const parsedPrice = price.trim() !== '' ? Math.max(0, parseFloat(price)) : null;
     const parsedStock = stockLevel.trim() !== '' ? Math.max(0, parseInt(stockLevel)) : null;
+    const nextDepartment: ProductDepartment = unit === 'LOUNGE' ? 'LOUNGE' : department;
+    const mayChangeDepartment = isSuperAdmin || profile.role === 'ADMIN';
+    if (editingItem && nextDepartment !== (editingItem.department || (editingItem.unit === 'LOUNGE' ? 'LOUNGE' : 'STORE')) && !mayChangeDepartment) {
+      toast({ variant: 'destructive', title: 'Department change requires administrator access' });
+      setIsSubmitting(false);
+      return;
+    }
 
     const productData = { 
       name, 
@@ -642,6 +662,7 @@ export default function InventoryCatalogue() {
       minStock: Number(minStock) || 0, 
       barcode: barcode || null, 
       unit: unit || activeUnitTab, 
+      department: nextDepartment,
       image: imageUrl || null, 
       updatedBy: profile.email || profile.uid,
       updatedAt: Date.now() 
@@ -765,6 +786,7 @@ export default function InventoryCatalogue() {
       setMinStock(item.minStock?.toString() || '5');
       setBarcode(item.barcode || '');
       setUnit(item.unit);
+      setDepartment(item.department || (item.unit === 'LOUNGE' ? 'LOUNGE' : 'STORE'));
       setImageUrl(item.image || (item as any).image_url || '');
       openWorkflow('product', item.id);
     }
@@ -778,7 +800,7 @@ export default function InventoryCatalogue() {
 
   const resetForms = () => { 
     setEditingItem(null); setName(''); setCategory(''); setPrice(''); setCostPrice('');
-    setStockLevel(''); setMinStock(''); setBarcode(''); setUnit('STORE'); setImageUrl(''); 
+    setStockLevel(''); setMinStock(''); setBarcode(''); setUnit('STORE'); setDepartment('STORE'); setImageUrl('');
     setServiceName(''); setServiceType('vehicle'); setServicePrice(''); setServiceCommission('30'); setServiceCommissionNight('30');
     setServiceImageUrl(''); setProductAnalytics(null);
   };
@@ -806,7 +828,7 @@ export default function InventoryCatalogue() {
 
       <Tabs value={activeUnitTab} onValueChange={(v: any) => { setActiveUnitTab(v); setSelectedCategoryFilter('All'); setSelectedItemIds([]); setCurrentPage(1); }} className="w-full px-2">
         <TabsList className="bg-white p-1.5 rounded-[1.5rem] h-16 mb-4 md:mb-8 shadow-sm border border-zinc-100 flex w-full overflow-x-auto no-scrollbar">
-           <TabsTrigger value="STORE" className="flex-1 rounded-xl h-full uppercase font-black text-[10px] tracking-widest gap-2 md:gap-3 data-[state=active]:bg-zinc-900 data-[state=active]:text-white transition-all whitespace-nowrap">
+          <TabsTrigger value="STORE" className="flex-1 rounded-xl h-full uppercase font-black text-[10px] tracking-widest gap-2 md:gap-3 data-[state=active]:bg-zinc-900 data-[state=active]:text-white transition-all whitespace-nowrap">
              <ShoppingBag className="w-3.5 h-3.5 md:w-4 md:h-4" /> Retail Shop
            </TabsTrigger>
            <TabsTrigger value="LOUNGE" className="flex-1 rounded-xl h-full uppercase font-black text-[10px] tracking-widest gap-2 md:gap-3 data-[state=active]:bg-amber-600 data-[state=active]:text-white transition-all whitespace-nowrap">
@@ -816,6 +838,10 @@ export default function InventoryCatalogue() {
              <Zap className="w-3.5 h-3.5 md:w-4 md:h-4" /> Services
            </TabsTrigger>
         </TabsList>
+
+        {activeUnitTab === 'STORE' && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Inventory department filter">
+          {(['ALL', 'STORE', 'AUTO_ACCESSORIES'] as const).map(value => <Button key={value} type="button" size="sm" variant={selectedDepartmentFilter === value ? 'default' : 'outline'} onClick={() => { setSelectedDepartmentFilter(value); setSelectedCategoryFilter('All'); setCurrentPage(1); }} className="rounded-full text-[10px] font-bold uppercase tracking-widest">{value === 'ALL' ? 'All Store Departments' : value === 'STORE' ? 'Store' : 'Auto Accessories'}</Button>)}
+        </div>}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-6 md:mb-8 ua-metric-strip">
            <MetricMiniCard title="Total Items" value={stats.total.toString()} sub={`${stats.archivedCount} Archived`} icon={Boxes} />
@@ -908,7 +934,7 @@ export default function InventoryCatalogue() {
             <Button variant="outline" onClick={() => openWorkflow('import')} className="h-12 md:h-14 px-4 rounded-2xl border-zinc-100 text-[9px] font-black uppercase tracking-widest gap-2 bg-white flex-1 sm:flex-none">
                <Upload className="w-4 h-4 text-emerald-600" /> <span className="hidden sm:inline">Import</span>
             </Button>
-            <Button onClick={() => { resetForms(); activeUnitTab === 'CARWASH' ? openWorkflow('service') : (setUnit(activeUnitTab), openWorkflow('product')); }} className="h-12 md:h-14 px-6 bg-zinc-900 text-white font-black uppercase text-[10px] tracking-widest rounded-2xl shadow-xl gap-2 flex-1 sm:flex-none">
+            <Button onClick={() => { resetForms(); activeUnitTab === 'CARWASH' ? openWorkflow('service') : (setUnit(activeUnitTab), setDepartment(activeUnitTab === 'LOUNGE' ? 'LOUNGE' : selectedDepartmentFilter === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE'), openWorkflow('product')); }} className="h-12 md:h-14 px-6 bg-zinc-900 text-white font-black uppercase text-[10px] tracking-widest rounded-2xl shadow-xl gap-2 flex-1 sm:flex-none">
               <Plus className="w-4 h-4" /> Add {activeUnitTab === 'CARWASH' ? 'Service' : 'Item'}
             </Button>
           </div>
@@ -1019,7 +1045,7 @@ export default function InventoryCatalogue() {
                       <TableCell className="py-5">
                         <div className="flex items-center gap-4">
                           <div className="w-10 h-10 md:w-12 md:h-12 rounded-[1rem] flex items-center justify-center border border-zinc-100 bg-zinc-50 overflow-hidden shrink-0 shadow-inner">
-                            {item.image ? <img src={item.image} className="w-full h-full object-cover" alt="" /> : <Package className="w-5 h-5 text-zinc-200" />}
+                {inventoryImage(item) ? <img src={inventoryImage(item)} className="w-full h-full object-cover" alt="" /> : <Package className="w-5 h-5 text-zinc-200" />}
                           </div>
                           <div className="min-w-0">
                             <span className="text-xs md:text-sm font-black text-zinc-900 uppercase block truncate max-w-[200px]">{item.name}</span>
@@ -1158,7 +1184,7 @@ export default function InventoryCatalogue() {
                   <Label>Retail category</Label>
                   <Select value={category} onValueChange={setCategory} required>
                     <SelectTrigger className="h-12"><SelectValue placeholder="Select category" /></SelectTrigger>
-                    <SelectContent>{CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                    <SelectContent>{(unit === 'STORE' ? DEPARTMENT_CATEGORIES[department === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE'] : CATEGORIES).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
@@ -1167,7 +1193,7 @@ export default function InventoryCatalogue() {
                 </div>
                 <div className="space-y-2">
                   <Label>Business unit</Label>
-                  <Select value={unit} onValueChange={(v: BusinessUnit) => setUnit(v)}>
+                  <Select value={unit} onValueChange={(v: BusinessUnit) => { setUnit(v); setDepartment(v === 'LOUNGE' ? 'LOUNGE' : selectedDepartmentFilter === 'AUTO_ACCESSORIES' ? 'AUTO_ACCESSORIES' : 'STORE'); }}>
                     <SelectTrigger className="h-12"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="STORE">Retail shop</SelectItem>
@@ -1175,6 +1201,13 @@ export default function InventoryCatalogue() {
                     </SelectContent>
                   </Select>
                 </div>
+                {unit === 'STORE' && <div className="space-y-2">
+                  <Label>Product department</Label>
+                  {isSuperAdmin || profile?.role === 'ADMIN' ? <Select value={department === 'AUTO_ACCESSORIES' ? department : 'STORE'} onValueChange={(value: ProductDepartment) => { setDepartment(value); setCategory(''); }}>
+                    <SelectTrigger className="h-12"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="STORE">Store</SelectItem><SelectItem value="AUTO_ACCESSORIES">Auto Accessories</SelectItem></SelectContent>
+                  </Select> : <div className="flex h-12 items-center rounded-md border px-3 text-sm text-zinc-600">{department === 'AUTO_ACCESSORIES' ? 'Auto Accessories' : 'Store'}</div>}
+                </div>}
                 <div className="space-y-2">
                   <Label>Sale price (KES)</Label>
                   <Input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} className="h-12" required />
@@ -1245,7 +1278,7 @@ export default function InventoryCatalogue() {
           <section className="space-y-6 rounded-2xl border border-zinc-200 p-4 md:p-6">
             <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50">
-                {editingItem.image ? <img src={editingItem.image} alt={editingItem.name} className="h-full w-full object-contain p-2" /> : <Package className="h-10 w-10 text-zinc-300" />}
+                {inventoryImage(editingItem) ? <img src={inventoryImage(editingItem)} alt={editingItem.name} className="h-full w-full object-contain p-2" /> : <Package className="h-10 w-10 text-zinc-300" />}
               </div>
               <div className="min-w-0"><h2 className="text-xl font-black uppercase">{editingItem.name}</h2><p className="mt-1 text-sm text-zinc-500">{editingItem.category} · {editingItem.unit}</p><p className="mt-4 text-2xl font-black">{editingItem.price !== null && editingItem.price !== undefined ? `KES ${editingItem.price.toLocaleString()}` : 'Price on Request'}</p><p className="mt-1 text-xs text-zinc-500">Barcode: {editingItem.barcode || 'Not set'}</p></div>
             </div>

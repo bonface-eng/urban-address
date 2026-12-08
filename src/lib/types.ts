@@ -1,5 +1,6 @@
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' | 'SUPERVISOR' | 'CASHIER' | 'STOREKEEPER' | 'ATTENDANT' | 'KITCHEN' | 'CLIENT';
 export type BusinessUnit = 'LOUNGE' | 'STORE' | 'CARWASH';
+export type ProductDepartment = 'LOUNGE' | 'STORE' | 'AUTO_ACCESSORIES' | 'CARWASH';
 
 export interface BusinessBranch {
   id: string;
@@ -127,6 +128,7 @@ export interface Product {
   minStock: number;
   barcode?: string;
   unit: BusinessUnit;
+  department?: ProductDepartment | null;
   serviceType?: 'vehicle' | 'carpet';
   image?: string;
   image_url?: string;
@@ -140,6 +142,7 @@ export interface Product {
   needs_review?: boolean;
   review_notes?: string;
   source_ref?: string;
+  source_category?: string;
   // Stock Take Fields
   lastCountedStock?: number | null;
   lastCountedAt?: number | null;
@@ -151,6 +154,7 @@ export interface Product {
 
 export interface OrderItem {
   productId: string;
+  department?: ProductDepartment;
   name: string;
   price: number;
   quantity: number;
@@ -164,6 +168,7 @@ export interface OrderItem {
 export interface Order {
   id?: string;
   type: 'LOUNGE' | 'STORE' | 'CARWASH' | 'SYSTEM-REPORT';
+  department?: ProductDepartment | null;
   jobType?: 'VEHICLE' | 'CARPET';
   status: 'PENDING' | 'PAID' | 'VOIDED' | 'REFUNDED' | 'PARTIALLY_REFUNDED' | 'CANCELLED';
   prepStatus?: 'NEW' | 'PREPARING' | 'READY' | 'SERVED';

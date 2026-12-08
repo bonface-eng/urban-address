@@ -40,6 +40,10 @@ export async function getOwnedPendingOrder(orderId: string, uid: string) {
     const productSnap = await db.collection('inventory').doc(productId).get();
     if (!productSnap.exists) throw new Error('PRODUCT_NOT_FOUND: ' + productId);
     const product = productSnap.data()!;
+    const expectedDepartment = order.department || null;
+    if (expectedDepartment && (String(product.unit || '').toUpperCase() !== order.type || String(product.department || '') !== expectedDepartment)) {
+      throw new Error('PRODUCT_DEPARTMENT_MISMATCH: ' + productId);
+    }
     const price = Number(product.price);
     if (product.archived === true || !Number.isFinite(price) || price < 0) throw new Error('PRODUCT_UNAVAILABLE: ' + productId);
     if (Number(item.price) !== price) throw new Error('PRODUCT_PRICE_CHANGED: ' + String(product.name || item.name));
@@ -89,6 +93,13 @@ export async function markOrderPaid(input: {
       const quantity = Number(item.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('INVALID_ORDER_ITEM');
       const productSnap = productSnaps[index++];
+      const expectedDepartment = order.department || null;
+      if (expectedDepartment && productSnap.exists) {
+        const product = productSnap.data() || {};
+        if (String(product.unit || '').toUpperCase() !== order.type || String(product.department || '') !== expectedDepartment) {
+          throw new Error('PRODUCT_DEPARTMENT_MISMATCH: ' + String(item.productId));
+        }
+      }
       if (productSnap.exists) transaction.update(productSnap.ref, {
         stockLevel: admin.firestore.FieldValue.increment(-quantity),
         updatedAt: Date.now()

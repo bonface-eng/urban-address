@@ -76,7 +76,10 @@ export function QuickCatalogPopup({ isOpen, onClose, unit, initialCategory }: Qu
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.stopPropagation();
-    addToCart(product);
+    if (!addToCart(product)) {
+      toast({ variant: 'destructive', title: 'One department per cart', description: 'Finish or clear your current cart before adding an item from another department.' });
+      return;
+    }
     toast({
       title: "Added to Cart",
       description: `${product.name} is ready for checkout.`,

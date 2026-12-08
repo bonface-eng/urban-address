@@ -7,6 +7,7 @@ import { Product } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { getLoungeProductImage } from '@/lib/lounge-product-images';
+import { getStoreProductImage } from '@/lib/store-product-images';
 
 interface POSProductCardProps {
   product: Product;
@@ -16,7 +17,11 @@ interface POSProductCardProps {
 export function POSProductCard({ product, onAdd }: POSProductCardProps) {
   const isAlcohol = product.sizeUnit === 'Shot' || (product.unit === 'LOUNGE' && product.category === 'Drinks');
   const isCarwash = product.unit === 'CARWASH';
-  const loungeImage = getLoungeProductImage(product);
+  const productImage = product.unit === 'LOUNGE'
+    ? getLoungeProductImage(product)
+    : product.unit === 'STORE'
+      ? getStoreProductImage(product)
+      : product.image;
   const isNeedsPrice = product.price === null || product.price === undefined || product.price <= 0;
   const hasUntrackedStock = (product as any).track_stock === false || product.stockLevel === null || product.stockLevel === undefined;
   const isOutOfStock = !isCarwash && !hasUntrackedStock && (product.stockLevel || 0) <= 0;
@@ -38,9 +43,9 @@ export function POSProductCard({ product, onAdd }: POSProductCardProps) {
           : "hover:ring-primary/40 hover:bg-primary/5 active:scale-[0.98]"
       )}
     >
-      {loungeImage && (
+      {productImage && (
         <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-50 sm:h-14 sm:w-14">
-          <img src={loungeImage} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
+          <img src={productImage} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
         </span>
       )}
       <div className="flex-1 min-w-0 pr-1 sm:pr-4">

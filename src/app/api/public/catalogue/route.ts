@@ -33,6 +33,7 @@ function publicProduct(id: string, data: Record<string, any>) {
     stockLevel: stock !== null && !isNaN(stock) ? (stock > 0 ? 1 : 0) : null,
     trackStock,
     unit,
+    department: data.department ?? (unit === 'STORE' ? null : unit),
     image: unit === 'LOUNGE'
       ? getLoungeProductImage({ ...data, unit }) || ''
       : unit === 'STORE'
@@ -109,11 +110,16 @@ export async function GET(request: NextRequest) {
     const minPrice = params.has('minPrice') ? Math.max(0, numberOr(params.get('minPrice'), 0)) : 0;
     const maxPrice = params.has('maxPrice') ? Math.max(0, numberOr(params.get('maxPrice'), Number.MAX_SAFE_INTEGER)) : Number.MAX_SAFE_INTEGER;
     const category = (params.get('category') || '').trim();
+    const department = (params.get('department') || (unit === 'STORE' ? 'STORE' : unit)).toUpperCase();
+    if ((unit === 'STORE' && !['STORE', 'AUTO_ACCESSORIES'].includes(department)) || (unit !== 'STORE' && department !== unit)) {
+      return NextResponse.json({ error: 'A supported catalogue department is required.' }, { status: 400 });
+    }
     const search = (params.get('search') || '').trim().toLocaleLowerCase().slice(0, 100);
     const sort = params.get('sort') || 'name';
 
     const cached = await getCachedUnitCatalogue(unit);
     let products = cached.products
+      .filter(product => product.department === department)
       .filter(product => !category || category === 'All' || product.category === category)
       .filter(product => {
         if (product.price === null) return minPrice === 0;
@@ -130,11 +136,12 @@ export async function GET(request: NextRequest) {
     });
 
     const total = products.length;
+    const categories = Array.from(new Set(products.map(product => product.category).filter(Boolean))).sort((a, b) => a.localeCompare(b));
     const start = (page - 1) * pageSize;
     products = products.slice(start, start + pageSize);
 
     return NextResponse.json(
-      { products, total, page, pageSize, totalPages: Math.ceil(total / pageSize), categories: cached.categories },
+      { products, total, page, pageSize, totalPages: Math.ceil(total / pageSize), categories },
       { headers: PUBLIC_CACHE_HEADERS }
     );
   } catch (error) {

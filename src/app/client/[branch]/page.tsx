@@ -84,8 +84,11 @@ export default function BranchOrderingPage() {
   const [catalogueError, setCatalogueError] = useState('');
 
   const branchName = Array.isArray(branch) ? branch[0] : String(branch || '');
-  const unitType = branchName.toLowerCase() === 'lounge' ? 'LOUNGE' : 'STORE';
+  const branchKey = branchName.toLowerCase();
+  const unitType = branchKey === 'lounge' ? 'LOUNGE' : 'STORE';
+  const departmentType = branchKey === 'lounge' ? 'LOUNGE' : branchKey === 'auto-accessories' ? 'AUTO_ACCESSORIES' : 'STORE';
   const isLounge = unitType === 'LOUNGE';
+  const isAutoAccessories = departmentType === 'AUTO_ACCESSORIES';
 
   useEffect(() => {
     setCurrentPage(1);
@@ -99,6 +102,7 @@ export default function BranchOrderingPage() {
       try {
         const params = new URLSearchParams({
           unit: unitType,
+          department: departmentType,
           page: String(currentPage),
           pageSize: String(itemsPerPage),
           search: searchTerm.trim(),
@@ -127,7 +131,7 @@ export default function BranchOrderingPage() {
     }
     loadCatalogue();
     return () => controller.abort();
-  }, [unitType, currentPage, itemsPerPage, searchTerm, activeCategory, minPrice, maxPrice, sortBy]);
+  }, [unitType, departmentType, currentPage, itemsPerPage, searchTerm, activeCategory, minPrice, maxPrice, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(totalProducts / itemsPerPage));
   const activePriceRange = PRICE_RANGES.find(range =>
@@ -153,7 +157,10 @@ export default function BranchOrderingPage() {
       toast({ variant: 'destructive', title: 'Sold out', description: 'This item is currently out of stock.' });
       return;
     }
-    addToCart(product);
+    if (!addToCart(product)) {
+      toast({ variant: 'destructive', title: 'One department per cart', description: 'Finish or clear your current cart before adding an item from another department.' });
+      return;
+    }
     toast({ title: 'Added to cart', description: product.name });
   };
 
@@ -169,10 +176,10 @@ export default function BranchOrderingPage() {
            <div className="flex flex-col md:flex-row md:items-end justify-between gap-8">
               <div className="space-y-2">
                  <h1 className="text-5xl md:text-7xl font-black font-headline uppercase text-zinc-900 tracking-tighter leading-none">
-                    {isLounge ? 'Lounge' : 'Shop'} <span className="text-primary">Catalog.</span>
+                    {isLounge ? 'Lounge' : isAutoAccessories ? 'Auto Accessories' : 'Store'} <span className="text-primary">Catalog.</span>
                  </h1>
                  <p className="text-[10px] md:text-xs font-bold uppercase tracking-[0.3em] text-zinc-400">
-                    Premium {isLounge ? 'Hospitality' : 'Automotive'} Excellence
+                    Premium {isLounge ? 'Hospitality' : isAutoAccessories ? 'Automotive' : 'Retail'} Excellence
                  </p>
               </div>
            </div>
