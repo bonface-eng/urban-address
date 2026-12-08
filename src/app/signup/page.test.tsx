@@ -128,6 +128,8 @@ describe('SignUp Integration Architecture', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/An account with this email already exists/i, { selector: '#signup-email-error' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+      expect(screen.getByRole('link', { name: 'reset your password' })).toHaveAttribute('href', '/forgot-password');
     });
     expect(mockReplace).not.toHaveBeenCalled();
   });

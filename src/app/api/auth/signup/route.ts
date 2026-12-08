@@ -9,6 +9,23 @@ export const dynamic = 'force-dynamic';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TERMS_VERSION = '2024-08';
 
+function accountExistsResponse() {
+  return NextResponse.json({
+    error: 'An account with this email already exists. Sign in to continue or reset your password if you cannot access it.',
+    field: 'email',
+    code: 'ACCOUNT_EXISTS',
+    signInUrl: '/login',
+    recoveryUrl: '/forgot-password',
+  }, { status: 409 });
+}
+
+function isDuplicateAuthError(error: { code?: string; message?: string }) {
+  const code = String(error.code || '').toLowerCase();
+  const message = String(error.message || '').toLowerCase();
+  return code.includes('already') || code === 'email_exists' || code === 'user_already_exists' ||
+    message.includes('already registered') || message.includes('already been registered') || message.includes('already exists');
+}
+
 function normalizeStaffPhone(value: string): string | null {
   const compact = value.replace(/[\s().-]/g, '');
   if (/^0[17]\d{8}$/.test(compact)) return `+254${compact.slice(1)}`;
@@ -26,7 +43,118 @@ function getPasswordStrengthScore(password: string): number {
   return strength;
 }
 
+async function handleExistingStaffRequest(input: {
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  email: string;
+  password: string;
+  fullName: string;
+  phoneNumber: string;
+  requestedRole: string;
+  requestedUnits: string[];
+}) {
+  const { supabase, email, password, fullName, phoneNumber, requestedRole, requestedUnits } = input;
+  const { data: signIn, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+  if (signInError || !signIn.user) return accountExistsResponse();
+
+  const existingUser = signIn.user;
+  const supaAdmin = getSupabaseAdminClient();
+  const { data: existingProfile, error: profileLookupError } = await supaAdmin
+    .from('profiles')
+    .select('id, email, display_name, role, account_type, approval_status, assigned_units, phone_number, disabled, status')
+    .eq('id', existingUser.id)
+    .maybeSingle();
+  if (profileLookupError) {
+    console.error('[API_AUTH_SIGNUP] Existing account lookup failed.', profileLookupError.code || 'profile_lookup_failed');
+    return NextResponse.json({ error: 'We could not safely load your existing account. Please sign in and request staff access from your account.', signInUrl: '/login' }, { status: 503 });
+  }
+
+  const approvalStatus = String(existingProfile?.approval_status || '').toLowerCase();
+  const accountType = String(existingProfile?.account_type || '').toUpperCase();
+  const isDisabled = existingProfile?.disabled === true || ['suspended', 'deactivated', 'deleted'].includes(String(existingProfile?.status || '').toLowerCase());
+  if (isDisabled) {
+    await supabase.auth.signOut().catch(() => undefined);
+    return NextResponse.json({ error: 'This account is currently unavailable. Please contact support.' }, { status: 403 });
+  }
+
+  const displayName = String(existingProfile?.display_name || fullName);
+  if (accountType === 'STAFF' && approvalStatus === 'pending') {
+    return NextResponse.json({
+      ok: true,
+      user: { id: existingUser.id, email: existingUser.email || email, displayName },
+      approvalStatus: 'pending', redirectTo: '/',
+      message: 'Your staff access request is already awaiting Primary Super Admin review.',
+    });
+  }
+
+  if (accountType === 'STAFF' && ['approved', 'legacy'].includes(approvalStatus)) {
+    const role = String(existingProfile?.role || 'CLIENT').toUpperCase();
+    return NextResponse.json({
+      ok: true,
+      user: { id: existingUser.id, email: existingUser.email || email, displayName },
+      redirectTo: getRoleHomeRoute({ role, email, assignedUnits: existingProfile?.assigned_units || undefined }),
+      message: 'This account already has approved staff access.',
+    });
+  }
+
+  if (!existingProfile) {
+    const { error: insertError } = await supaAdmin.from('profiles').insert({
+      id: existingUser.id, uid: existingUser.id, firebase_id: existingUser.id,
+      email: existingUser.email || email, display_name: fullName, role: 'CLIENT',
+      account_type: 'CLIENT', loyalty_points: 0, total_spent: 0, status: 'active', disabled: false,
+    });
+    if (insertError && insertError.code !== '23505') {
+      console.error('[API_AUTH_SIGNUP] Existing account profile repair failed.', insertError.code || 'profile_write_failed');
+      return NextResponse.json({ error: 'We could not prepare your existing account for a staff request. Please try again later.' }, { status: 503 });
+    }
+  }
+
+  if (phoneNumber) {
+    const { error: phoneError } = await supaAdmin.from('profiles').update({ phone_number: phoneNumber }).eq('id', existingUser.id);
+    if (phoneError) {
+      console.error('[API_AUTH_SIGNUP] Staff request phone could not be saved.', phoneError.code || 'phone_write_failed');
+      return NextResponse.json({ error: 'We could not save the staff application details. Please try again.' }, { status: 503 });
+    }
+  }
+
+  const { data: requestResult, error: requestError } = await supabase.rpc('request_staff_access', {
+    requested_role: requestedRole,
+    requested_units: requestedUnits,
+  });
+  if (requestError || !requestResult?.ok) {
+    const { data: refreshedProfile } = await supaAdmin.from('profiles')
+      .select('account_type, approval_status, display_name')
+      .eq('id', existingUser.id).maybeSingle();
+    if (String(refreshedProfile?.account_type || '').toUpperCase() === 'STAFF' && String(refreshedProfile?.approval_status || '').toLowerCase() === 'pending') {
+      return NextResponse.json({
+        ok: true,
+        user: { id: existingUser.id, email: existingUser.email || email, displayName: refreshedProfile?.display_name || displayName },
+        approvalStatus: 'pending', redirectTo: '/',
+        message: 'Your staff access request is already awaiting Primary Super Admin review.',
+      });
+    }
+    console.error('[API_AUTH_SIGNUP] Existing customer staff request failed.', requestError?.code || 'staff_request_failed');
+    return NextResponse.json({ error: 'We could not submit a staff access request for this account. Please contact support.' }, { status: 503 });
+  }
+
+  const submittedAt = new Date().toISOString();
+  try {
+    await notifyPrimaryStaffRequest({
+      fullName: displayName, phoneNumber, email: existingUser.email || email,
+      requestedRole, requestedUnits, userId: existingUser.id, submittedAt,
+    });
+  } catch {
+    console.warn('[API_AUTH_SIGNUP] Existing customer staff request email notification failed; request remains visible in the approval queue.');
+  }
+  return NextResponse.json({
+    ok: true,
+    user: { id: existingUser.id, email: existingUser.email || email, displayName },
+    approvalStatus: 'pending', redirectTo: '/',
+    message: 'Your existing customer account now has a pending staff access request. Your customer history has been preserved.',
+  });
+}
+
 export async function POST(request: NextRequest) {
+  let stage = 'parse_request';
   try {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {
@@ -92,6 +220,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = await createSupabaseServerClient();
+    stage = 'auth_signup';
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -99,17 +228,26 @@ export async function POST(request: NextRequest) {
         data: {
           full_name: fullName,
           display_name: fullName,
+          ...(requestsStaff ? {
+            registration_type: 'staff_access_request',
+            requested_role: requestedRole,
+            requested_units: requestedUnits,
+            phone_number: phoneNumber,
+          } : {}),
         },
       },
     });
 
     if (error) {
       const msg = (error.message || '').toLowerCase();
-      if (msg.includes('already registered') || msg.includes('already been registered') || msg.includes('already exists')) {
-        return NextResponse.json(
-          { error: 'An account with this email already exists. Please sign in instead.', field: 'email' },
-          { status: 409 }
-        );
+      if (isDuplicateAuthError(error)) {
+        if (!requestsStaff) return accountExistsResponse();
+        stage = 'existing_account_upgrade';
+        return handleExistingStaffRequest({ supabase, email, password, fullName, phoneNumber: phoneNumber!, requestedRole, requestedUnits });
+      }
+      if (msg.includes('database error') || String(error.code || '').toLowerCase().includes('database')) {
+        console.error('[API_AUTH_SIGNUP] Supabase signup trigger or database operation failed.', error.code || 'database_error');
+        return NextResponse.json({ error: 'We could not safely create your account right now. Please try again later.' }, { status: 503 });
       }
       if (msg.includes('password') || msg.includes('weak')) {
         return NextResponse.json(
@@ -124,22 +262,21 @@ export async function POST(request: NextRequest) {
     }
 
     if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      return NextResponse.json(
-        { error: 'An account with this email already exists. Please sign in instead.', field: 'email' },
-        { status: 409 }
-      );
+      if (!requestsStaff) return accountExistsResponse();
+      stage = 'existing_account_upgrade';
+      return handleExistingStaffRequest({ supabase, email, password, fullName, phoneNumber: phoneNumber!, requestedRole, requestedUnits });
     }
 
     let activeUser = data.user;
     let activeSession = data.session;
 
     if (!activeSession && activeUser) {
-      const supaAdmin = getSupabaseAdminClient();
-      await supaAdmin.auth.admin.updateUserById(activeUser.id, { email_confirm: true }).catch(() => undefined);
       const signInRes = await supabase.auth.signInWithPassword({ email, password });
       if (signInRes.data.session && signInRes.data.user) {
         activeSession = signInRes.data.session;
         activeUser = signInRes.data.user;
+      } else if (signInRes.error) {
+        console.warn('[API_AUTH_SIGNUP] No authenticated session was issued after signup.', signInRes.error.code || 'session_unavailable');
       }
     }
 
@@ -154,13 +291,20 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     const displayName = fullName || email.split('@')[0] || 'Urban Member';
 
-    const { data: existingProfile } = await supaAdmin
+    stage = 'profile_lookup';
+    const { data: existingProfile, error: profileLookupError } = await supaAdmin
       .from('profiles')
       .select('id, role')
       .eq('id', activeUser.id)
       .maybeSingle();
 
+    if (profileLookupError) {
+      console.error('[API_AUTH_SIGNUP] Profile lookup failed.', profileLookupError.code || 'profile_lookup_failed');
+      return NextResponse.json({ error: 'We could not finish setting up your account. Please sign in or contact support.' }, { status: 503 });
+    }
+
     const resolvedRole = existingProfile?.role || 'CLIENT';
+    stage = existingProfile ? 'profile_update' : 'profile_insert';
     if (existingProfile) {
       const { error: profileError } = await supaAdmin
         .from('profiles')
@@ -212,19 +356,19 @@ export async function POST(request: NextRequest) {
 
     if (requestsStaff) {
       const submittedAt = new Date(now).toISOString();
-      const { error: auditError } = await supaAdmin.from('staff_account_audit').insert({
-        actor_user_id: activeUser.id, target_user_id: activeUser.id, action: 'REQUESTED',
-        previous_state: {}, new_state: {
-          full_name: displayName, email, phone_number: phoneNumber, requested_role: requestedRole,
-          requested_units: requestedUnits, approval_status: 'pending', submitted_at: submittedAt, user_id: activeUser.id,
-        }, module: 'staff',
-      });
-      if (auditError) console.error('[API_AUTH_SIGNUP] Staff request audit could not be written.', auditError.code || 'audit_write_failed');
       try {
         await notifyPrimaryStaffRequest({ fullName: displayName, phoneNumber: phoneNumber!, email, requestedRole, requestedUnits, userId: activeUser.id, submittedAt });
       } catch {
         console.warn('[API_AUTH_SIGNUP] Staff request email notification failed; request remains visible in the approval queue.');
       }
+    }
+
+    if (!activeSession) {
+      return NextResponse.json({
+        error: 'Your account was created, but an authenticated session could not be started. Try signing in or contact support.',
+        code: 'AUTH_SESSION_UNAVAILABLE',
+        signInUrl: '/login',
+      }, { status: 503 });
     }
 
     const redirectTo = requestsStaff ? '/' : getRoleHomeRoute({ role: resolvedRole, email });
@@ -243,11 +387,12 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch {
-    console.error('[API_AUTH_SIGNUP] Registration request failed.');
+  } catch (error) {
+    const errorCode = error && typeof error === 'object' && 'code' in error ? String(error.code || 'unknown') : 'unknown';
+    console.error('[API_AUTH_SIGNUP] Registration request failed.', { stage, errorCode });
     return NextResponse.json(
-      { error: 'We could not process your registration right now. Please try again.' },
-      { status: 500 }
+      { error: 'We could not process your registration right now. Please try again later.' },
+      { status: ['auth_signup', 'existing_account_upgrade', 'profile_lookup', 'profile_update', 'profile_insert'].includes(stage) ? 503 : 500 }
     );
   }
 }

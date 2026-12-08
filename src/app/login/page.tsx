@@ -42,6 +42,11 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const authRouteError = searchParams.get('error') === 'pending-approval'
+    ? 'Your staff access request is waiting for Primary Super Admin approval. Staff and POS features remain unavailable until approval.'
+    : searchParams.get('error') === 'suspended'
+      ? 'This account has been suspended. Please contact an administrator.'
+      : '';
 
   const getPostLoginDestination = (prof?: Partial<UserProfile> | null, fallbackEmail?: string | null) => {
     const normalizedEmail = String(prof?.email || fallbackEmail || '').trim().toLowerCase();
@@ -93,12 +98,14 @@ export default function LoginPage() {
   }, [authLoading, profileLoading, user, role, isSuperAdmin, profile, router]);
 
   useEffect(() => {
-    if (searchParams.get('error') === 'suspended') {
-      const msg = 'This account has been suspended. Please contact an administrator.';
-      setFormError(msg);
+    const errorCode = searchParams.get('error');
+    if (errorCode === 'suspended' || errorCode === 'pending-approval') {
+      const msg = errorCode === 'pending-approval'
+        ? 'Your staff access request is waiting for Primary Super Admin approval. Staff and POS features remain unavailable until approval.'
+        : 'This account has been suspended. Please contact an administrator.';
       toast({
         variant: 'destructive',
-        title: 'Account Suspended',
+        title: errorCode === 'pending-approval' ? 'Staff Approval Pending' : 'Account Suspended',
         description: msg,
       });
     }
@@ -215,8 +222,8 @@ export default function LoginPage() {
       await refreshAuth();
 
       toast({
-        title: 'Welcome back',
-        description: 'You are now signed in.',
+        title: payload.approvalStatus === 'pending' ? 'Staff Approval Pending' : 'Welcome back',
+        description: payload.message || 'You are now signed in.',
       });
 
       router.replace(payload.redirectTo || '/');
@@ -303,12 +310,12 @@ export default function LoginPage() {
               aria-live="polite"
               className={cn(
                 'min-h-[2.75rem] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center transition-opacity',
-                formError
+                (formError || authRouteError)
                   ? 'border border-red-200 bg-red-50 text-red-700 opacity-100'
                   : 'border border-transparent bg-transparent text-transparent opacity-0 pointer-events-none select-none'
               )}
             >
-              {formError || '\u00A0'}
+              {formError || authRouteError || '\u00A0'}
             </div>
 
             <div className="space-y-3">

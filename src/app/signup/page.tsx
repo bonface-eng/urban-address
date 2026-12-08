@@ -412,7 +412,10 @@ export default function SignUpPage() {
                   <span>{formSuccess}</span>
                 </>
               ) : (
-                <span>{formError || '\u00A0'}</span>
+                <>
+                  <span>{formError || '\u00A0'}</span>
+                  {formError.toLowerCase().includes('account was created') && <Link className="shrink-0 font-black underline" href="/login">Sign in</Link>}
+                </>
               )}
             </div>
 
@@ -487,9 +490,16 @@ export default function SignUpPage() {
                   />
                 </div>
                 {fieldErrors.email && (
-                  <p id="signup-email-error" className="mt-1 px-1 text-xs font-semibold text-red-600">
-                    {fieldErrors.email}
-                  </p>
+                  <div className="mt-1 px-1 text-xs font-semibold text-red-600">
+                    <p id="signup-email-error">{fieldErrors.email}</p>
+                    {fieldErrors.email.toLowerCase().includes('already exists') && (
+                      <p className="mt-1 font-medium text-zinc-600">
+                        <Link className="font-bold text-primary underline" href="/login">Sign in</Link>
+                        {' or '}
+                        <Link className="font-bold text-primary underline" href="/forgot-password">reset your password</Link>.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
 

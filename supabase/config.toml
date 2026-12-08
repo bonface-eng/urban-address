@@ -1,0 +1,10 @@
+project_id = "urban-address"
+
+[auth]
+# Local Supabase Auth behavior. Hosted projects require the same setting in
+# Authentication > Sign In / Providers > Email (Confirm email off).
+enabled = true
+enable_signup = true
+
+[auth.email]
+enable_confirmations = false

@@ -59,7 +59,12 @@ export default function CustomerCRM() {
 
   const customersQuery = useMemoSupabase(() => {
     if (!firestore) return null;
-    return query(collection(firestore, 'users'), where('role', '==', 'CLIENT'), orderBy('createdAt', 'desc'));
+    return query(
+      collection(firestore, 'users'),
+      where('role', '==', 'CLIENT'),
+      where('accountType', '==', 'CLIENT'),
+      orderBy('createdAt', 'desc')
+    );
   }, [firestore]);
 
   const { data: customers, loading } = useCollection<UserProfile>(customersQuery);

@@ -101,7 +101,18 @@ export async function POST(request: NextRequest) {
     }
 
     const approvalStatus = String(profileRow?.approval_status || 'legacy').toLowerCase();
-    if (String(profileRow?.account_type || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approvalStatus)) {
+    const accountType = String(profileRow?.account_type || '').toUpperCase();
+    if (accountType === 'STAFF' && approvalStatus === 'pending') {
+      const displayName = profileRow?.display_name || data.user.user_metadata?.display_name || data.user.user_metadata?.full_name || email.split('@')[0] || 'Urban Member';
+      return NextResponse.json({
+        ok: true,
+        user: { id: data.user.id, email: data.user.email || email, displayName },
+        approvalStatus: 'pending',
+        redirectTo: '/',
+        message: 'Your staff access request is still awaiting Primary Super Admin approval. Staff and POS features remain unavailable until it is approved.',
+      });
+    }
+    if (accountType === 'STAFF' && !['approved', 'legacy'].includes(approvalStatus)) {
       await supabase.auth.signOut().catch(() => undefined);
       return NextResponse.json({
         error: approvalStatus === 'pending'
