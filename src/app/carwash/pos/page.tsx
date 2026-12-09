@@ -712,7 +712,13 @@ export default function CarwashPOS() {
         setIsProcessing(false);
         toast({ title: 'Transaction Authorized' });
       })
-      .catch(() => {
+      .catch((error) => {
+        console.error('[CARWASH_CHECKOUT_ERROR]', {
+          code: (error as { code?: string } | null)?.code || 'unknown',
+          operationType: (error as { operationType?: string } | null)?.operationType,
+          operationPath: (error as { operationPath?: string } | null)?.operationPath || orderRef.path,
+          message: (error as { message?: string } | null)?.message?.slice(0, 240),
+        });
         setIsProcessing(false);
         setSaveError('Sale could not be saved. Your cart and customer details are still intact.');
         toast({
@@ -720,10 +726,15 @@ export default function CarwashPOS() {
           title: 'Checkout Failed',
           description: 'Sale could not be saved. Please try again; your cart was not cleared.',
         });
-        errorEmitter.emit(
-          'permission-error',
-          new FirestorePermissionError({ path: orderRef.path, operation: 'create', requestResourceData: orderData })
-        );
+        // Only show the authorization warning for a real RLS denial. A failed
+        // constraint, network request, or downstream write must keep its own
+        // diagnosis instead of being mislabeled as an account permission issue.
+        if ((error as { code?: string } | null)?.code === 'permission-denied') {
+          errorEmitter.emit(
+            'permission-error',
+            new FirestorePermissionError({ path: orderRef.path, operation: 'create', requestResourceData: orderData })
+          );
+        }
       });
   };
 

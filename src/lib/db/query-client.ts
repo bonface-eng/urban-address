@@ -24,6 +24,8 @@ export type Firestore = SupabaseClient;
 
 export interface FirestoreError extends Error {
   code: string;
+  operationPath?: string;
+  operationType?: 'set' | 'update' | 'delete';
 }
 
 // =============================================================================
@@ -492,26 +494,40 @@ export async function deleteDoc(docRef: DocumentReference<any>): Promise<void> {
 // =============================================================================
 
 export class WriteBatch {
-  private operations: Array<() => Promise<void>> = [];
+  private operations: Array<{
+    path: string;
+    type: NonNullable<FirestoreError['operationType']>;
+    run: () => Promise<void>;
+  }> = [];
 
   set(docRef: DocumentReference<any>, data: any, options?: { merge?: boolean }) {
-    this.operations.push(() => setDoc(docRef, data, options));
+    this.operations.push({ path: docRef.path, type: 'set', run: () => setDoc(docRef, data, options) });
     return this;
   }
 
   update(docRef: DocumentReference<any>, data: Record<string, any>) {
-    this.operations.push(() => updateDoc(docRef, data));
+    this.operations.push({ path: docRef.path, type: 'update', run: () => updateDoc(docRef, data) });
     return this;
   }
 
   delete(docRef: DocumentReference<any>) {
-    this.operations.push(() => deleteDoc(docRef));
+    this.operations.push({ path: docRef.path, type: 'delete', run: () => deleteDoc(docRef) });
     return this;
   }
 
   async commit(): Promise<void> {
-    for (const op of this.operations) {
-      await op();
+    for (const operation of this.operations) {
+      try {
+        await operation.run();
+      } catch (error) {
+        if (error && typeof error === 'object') {
+          Object.assign(error, {
+            operationPath: operation.path,
+            operationType: operation.type,
+          });
+        }
+        throw error;
+      }
     }
   }
 }
