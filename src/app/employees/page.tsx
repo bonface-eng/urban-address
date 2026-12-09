@@ -302,7 +302,7 @@ export default function StaffDirectory() {
   const handleDeleteStaff = async () => {
     if (!selectedUser || isSubmitting) return;
     if (deleteConfirmEmail.trim().toLowerCase() !== selectedUser.email.toLowerCase()) {
-      toast({ variant: 'destructive', title: 'Confirmation Mismatch', description: 'Type the exact email address to confirm deletion.' });
+      toast({ variant: 'destructive', title: 'Confirmation Mismatch', description: 'Type the exact email address to confirm archiving.' });
       return;
     }
     setIsSubmitting(true);
@@ -314,11 +314,11 @@ export default function StaffDirectory() {
       setIsConfirmDeleteOpen(false);
       resetForm();
       toast({ 
-        title: res.mode === 'soft-deleted' ? 'Account Archived (Soft-Deleted)' : 'Account Permanently Deleted', 
-        description: res.message || `${selectedUser.displayName} was successfully removed.` 
+        title: 'Account Archived',
+        description: res.message || `${selectedUser.displayName}'s account was archived; its records were retained.`,
       });
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Delete Failed', description: err.message });
+      toast({ variant: 'destructive', title: 'Archive Failed', description: err.message });
     } finally {
       setIsSubmitting(false);
     }
@@ -1063,7 +1063,7 @@ export default function StaffDirectory() {
                       onClick={() => setIsConfirmDeleteOpen(true)}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >
-                      <Trash2 className="w-4 h-4" /> Delete Account
+                      <Trash2 className="w-4 h-4" /> Archive Account
                     </Button>
                   </div>
                 </div>
@@ -1072,14 +1072,14 @@ export default function StaffDirectory() {
                 {isConfirmDeleteOpen && (
                   <div className="p-4 rounded-xl border border-red-200 bg-red-50/50 space-y-3">
                     <p className="text-xs font-bold text-red-900">
-                      Confirm Deletion of {selectedUser.displayName} ({selectedUser.email})
+                      Confirm Archive of {selectedUser.displayName} ({selectedUser.email})
                     </p>
                     <p className="text-[11px] text-red-700">
-                      If this account has historical orders, sessions, or carwash jobs, it will be safely archived (soft-deleted) to preserve financial and audit integrity.
+                      This blocks account access while retaining the original Auth user, profile, branch/unit assignments, PIN/device links, and business history for recovery.
                     </p>
                     <div className="space-y-1">
                       <Label className="text-[9px] font-black uppercase text-red-800">
-                        Type &quot;{selectedUser.email}&quot; to confirm:
+                        Type &quot;{selectedUser.email}&quot; to confirm archiving:
                       </Label>
                       <Input
                         value={deleteConfirmEmail}
@@ -1097,7 +1097,7 @@ export default function StaffDirectory() {
                         className="h-10 text-[10px] font-black uppercase rounded-lg"
                       >
                         {isSubmitting ? <RefreshCcw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
-                        Confirm Delete
+                        Confirm Archive
                       </Button>
                       <Button
                         type="button"

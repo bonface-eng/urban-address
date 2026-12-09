@@ -1038,77 +1038,52 @@ export async function adminDeleteUser(
       return { success: false, message: 'Confirmation email does not match the target user email.' };
     }
 
-    // Check for transactional references in orders, carwash_jobs, register_sessions, reconciliations
-    const [{ count: orderCount }, { count: jobCount }, { count: sessionCount }, { count: reconCount }] = await Promise.all([
-      supaAdmin.from('orders').select('*', { count: 'exact', head: true }).or(`cashier_id.eq.${supaId},user_id.eq.${supaId}`),
-      supaAdmin.from('carwash_jobs').select('*', { count: 'exact', head: true }).eq('attendant_id', supaId),
-      supaAdmin.from('register_sessions').select('*', { count: 'exact', head: true }).eq('cashier_id', supaId),
-      supaAdmin.from('reconciliations').select('*', { count: 'exact', head: true }).eq('cashier_id', supaId),
-    ]);
+    if (!existingProfile) {
+      return { success: false, message: 'The account profile could not be verified. No identity or related records were changed.' };
+    }
 
-    const totalBusinessRecords = (orderCount || 0) + (jobCount || 0) + (sessionCount || 0) + (reconCount || 0);
-
-    // If historical business records exist, perform SOFT-DELETE to preserve auditability and referential integrity
-    if (totalBusinessRecords > 0) {
-      const now = new Date().toISOString();
-      await supaAdmin.auth.admin.updateUserById(supaId, { ban_duration: '876000h' });
-      await supaAdmin.from('staff_pins').delete().eq('uid', supaId);
-      await supaAdmin.from('terminal_device_staff').delete().eq('uid', supaId);
-      if (targetEmail) {
-        await supaAdmin.from('admins').delete().ilike('email', targetEmail);
-      }
-
-      const { error: softErr } = await supaAdmin.from('profiles').update({
+    // Always archive accounts. The former business-record probe referenced the
+    // nonexistent orders.user_id column and ignored query errors, which could
+    // route cashiers with orders into a destructive Auth/Profile hard delete.
+    // Keep the original profile, role, branch/unit assignments, PIN/device
+    // associations, admins row, and all business history for safe recovery.
+    const now = new Date().toISOString();
+    const { data: archivedProfile, error: archiveError } = await supaAdmin
+      .from('profiles')
+      .update({
         status: 'deleted',
         disabled: true,
         deleted_at: now,
-        display_name: `${existingProfile?.display_name || 'Staff'} [ARCHIVED]`,
-        updated_by: caller.email,
+        updated_by: caller.uid,
         updated_at_ms: Date.now(),
-      }).eq('id', supaId);
-
-      if (softErr) return { success: false, message: softErr.message };
-
-      try {
-        await getDbAdmin().collection('audit_logs').add({
-          action: 'USER_SOFT_DELETED',
-          userId: caller.uid,
-          details: `Soft-deleted user ${targetEmail} (${totalBusinessRecords} historical records preserved)`,
-          timestamp: Date.now(),
-          severity: 'WARNING',
-        });
-      } catch {}
-
-      return {
-        success: true,
-        mode: 'soft-deleted',
-        message: `Account archived and soft-deleted. ${totalBusinessRecords} historical transaction records preserved.`,
-      };
+      })
+      .eq('id', supaId)
+      .select('id')
+      .maybeSingle();
+    if (archiveError) return { success: false, message: archiveError.message };
+    if (!archivedProfile) {
+      return { success: false, message: 'The account profile was not archived. No Auth user or related records were removed.' };
     }
 
-    // No historical records -> Hard delete
-    await supaAdmin.from('staff_pins').delete().eq('uid', supaId);
-    await supaAdmin.from('terminal_device_staff').delete().eq('uid', supaId);
-      if (targetEmail) {
-      await supaAdmin.from('admins').delete().ilike('email', targetEmail);
-    }
-    await supaAdmin.from('profiles').delete().eq('id', supaId);
-    const { error: delErr } = await supaAdmin.auth.admin.deleteUser(supaId);
-    if (delErr && !delErr.message.toLowerCase().includes('not found')) {
-      return { success: false, message: delErr.message };
-    }
+    const { error: banError } = await supaAdmin.auth.admin.updateUserById(supaId, { ban_duration: '876000h' });
 
     try {
       await getDbAdmin().collection('audit_logs').add({
-        action: 'USER_HARD_DELETED',
+        action: 'USER_SOFT_DELETED',
         userId: caller.uid,
-        details: `Permanently deleted user account ${targetEmail}`,
+        details: `Archived user account ${targetEmail}; Auth/profile and staff associations retained.${banError ? ' Auth ban update failed; manual review required.' : ''}`,
         timestamp: Date.now(),
         severity: 'WARNING',
       });
     } catch {}
 
-    return { success: true, mode: 'hard-deleted', message: 'User account permanently deleted.' };
+    return {
+      success: true,
+      mode: 'soft-deleted',
+      message: banError
+        ? 'The profile is archived and staff access is blocked by account status, but the Auth ban could not be confirmed. Review the account session before reactivation.'
+        : 'The account is archived and blocked from sign-in. The original profile, assignments, PIN/device links, and history remain available for recovery.',
+    };
   } catch (error: any) {
     return { success: false, message: mapAdminAuthError(error) };
   }

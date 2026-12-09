@@ -857,34 +857,24 @@ export default function CarwashPOS() {
   };
 
   const handleQuickReconcile = async (order: Order, code: string) => {
-    if (!firestore || !activeCashier || !code) return;
+    const reference = code.trim().toUpperCase();
+    if (!firestore || !activeCashier || !reference) return;
     setIsProcessing(true);
     try {
-      const batch = writeBatch(firestore);
-      batch.update(doc(firestore, 'orders', order.id!), {
-        status: 'PAID',
-        paymentMethod: 'MOBILE',
-        paymentRef: code.toUpperCase(),
-        paidAt: Date.now(),
-        inventorySynced: true,
+      await updateDoc(doc(firestore, 'orders', order.id!), {
+        paymentMethod: 'MPESA',
+        paymentRef: reference,
+        paymentStatus: 'AWAITING_PAYMENT',
+        paymentAmount: order.total,
       });
-
-      if (order.items) {
-        for (const item of order.items) {
-          if (item.productId && inventoryIdSet.has(item.productId)) {
-            batch.update(doc(firestore, 'inventory', item.productId), {
-              stockLevel: increment(-item.quantity),
-            });
-          }
-        }
-      }
-
-      batch.delete(doc(firestore, 'users', activeCashier.uid, 'held_bills', order.id!));
-      await batch.commit();
-      toast({ title: 'Booking Finalized' });
+      toast({
+        title: 'M-Pesa reference recorded',
+        description: 'Payment remains pending until the provider confirms this transaction.',
+      });
+      setReconcileCodes((prev) => ({ ...prev, [order.id!]: '' }));
       setShowReconcileForId(null);
     } catch {
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not reconcile bill.' });
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not record the M-Pesa reference.' });
     } finally {
       setIsProcessing(false);
     }
@@ -1532,7 +1522,7 @@ export default function CarwashPOS() {
                           onClick={() => setShowReconcileForId(order.id!)}
                           variant="outline"
                           size="icon"
-                          aria-label="Reconcile M-Pesa"
+                          aria-label="Record M-Pesa reference"
                           className="h-9 w-9 rounded-lg border-zinc-200 text-zinc-500 hover:text-primary"
                         >
                           <Smartphone className="w-4 h-4" />
@@ -1564,7 +1554,7 @@ export default function CarwashPOS() {
                           disabled={isProcessing || !reconcileCodes[order.id!]}
                           className="h-10 px-4 bg-emerald-600 text-white rounded-lg text-xs font-black"
                         >
-                          Sync
+                          Record
                         </Button>
                       </div>
                     )}
