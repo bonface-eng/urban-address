@@ -39,4 +39,42 @@ describe('shared navigation', () => {
     expect(destinations).not.toContain('/lounge');
     expect(destinations).toContain('/dashboard');
   });
+
+  it('shows only the cashier POS destinations assigned to the staff member', () => {
+    const destinations = getVisibleNavGroups({
+      role: 'CASHIER',
+      isSuperAdmin: false,
+      assignedUnits: ['LOUNGE'],
+    }).flatMap(group => group.items.map(item => item.href));
+
+    expect(destinations).toContain('/lounge');
+    expect(destinations).not.toContain('/store');
+    expect(destinations).not.toContain('/carwash/pos');
+  });
+
+  it('keeps attendants out of cashier POS routes while exposing assigned operations', () => {
+    const destinations = getVisibleNavGroups({
+      role: 'ATTENDANT',
+      isSuperAdmin: false,
+      assignedUnits: ['CARWASH'],
+    }).flatMap(group => group.items.map(item => item.href));
+
+    expect(destinations).toContain('/carwash');
+    expect(destinations).toContain('/attendants');
+    expect(destinations).not.toContain('/carwash/pos');
+    expect(destinations).not.toContain('/lounge');
+  });
+
+  it('does not allow editable route mappings to grant attendants cashier POS pages', () => {
+    const destinations = getVisibleNavGroups({
+      role: 'ATTENDANT',
+      isSuperAdmin: false,
+      assignedUnits: ['CARWASH'],
+      permMap: { ATTENDANT: ['/carwash/pos', '/lounge', '/store'] },
+    }).flatMap(group => group.items.map(item => item.href));
+
+    expect(destinations).not.toContain('/carwash/pos');
+    expect(destinations).not.toContain('/lounge');
+    expect(destinations).not.toContain('/store');
+  });
 });

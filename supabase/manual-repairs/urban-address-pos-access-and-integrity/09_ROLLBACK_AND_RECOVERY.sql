@@ -1,0 +1,21 @@
+-- Rollback and recovery guidance
+--
+-- This delivery changes frontend route authorization only and adds read-only
+-- SQL diagnostics. It does not alter production database objects or business
+-- data, so there is no database migration to roll back.
+--
+-- To revert the frontend role/unit route behavior after review, use
+-- `git revert <delivery-commit>` on a normal feature branch and run role
+-- navigation tests. Do not reset or force-push main.
+--
+-- If future role/profile or transaction data remediation is proposed, first
+-- capture a verified Supabase PITR/backup point, restore it into a separate
+-- project, compare Auth/Profile IDs and business dependents, and prepare a
+-- transaction-scoped change with explicit before/after counts. Never delete or
+-- rewrite ambiguous duplicate transactions; preserve evidence and route real
+-- extra charges to financial reconciliation.
+--
+-- The production recovery migrations 20261209000026 and 20261209000027 from
+-- the prior delivery are separate changes and must not be rolled back by this
+-- package. Their scoped rollback instructions remain in
+-- supabase/manual-repairs/urban-address-production-recovery/09_rollback_instructions.sql.

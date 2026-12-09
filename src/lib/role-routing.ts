@@ -45,7 +45,11 @@ export function getRoleHomeRoute({
  * Role-inherent baseline routes that a signed-in staff member is always allowed
  * to access without waiting on or being blocked by dynamic permission maps.
  */
-export function getRoleBaselinePaths(role?: string | null, isSuperAdmin = false): string[] {
+export function getRoleBaselinePaths(
+  role?: string | null,
+  isSuperAdmin = false,
+  assignedUnits: string[] = [],
+): string[] {
   if (isSuperAdmin) return ['*'];
   const upperRole = String(role || '').trim().toUpperCase();
 
@@ -76,16 +80,45 @@ export function getRoleBaselinePaths(role?: string | null, isSuperAdmin = false)
         '/kds',
       ];
     case 'CASHIER':
-      return ['/dashboard', '/settings', '/sales-history', '/customers'];
+      return [
+        '/dashboard', '/settings', '/sales-history', '/customers',
+        ...(assignedUnits.includes('LOUNGE') ? ['/lounge'] : []),
+        ...(assignedUnits.includes('STORE') ? ['/store'] : []),
+        ...(assignedUnits.includes('CARWASH') ? ['/carwash/pos'] : []),
+      ];
     case 'STOREKEEPER':
-      return ['/inventory', '/suppliers', '/dashboard', '/settings'];
+      return ['/inventory', '/suppliers', '/dashboard', '/settings', ...(assignedUnits.includes('STORE') ? ['/store'] : [])];
     case 'ATTENDANT':
-      return ['/dashboard', '/settings'];
+      return ['/dashboard', '/settings', ...(assignedUnits.includes('CARWASH') ? ['/carwash', '/attendants'] : [])];
     case 'KITCHEN':
       return ['/kds', '/settings'];
     default:
       return [];
   }
+}
+
+/** Restrict operational unit pages to the role families designed to use them. */
+export function canRoleAccessUnitPath(
+  role: string | null | undefined,
+  path: string,
+  assignedUnits: string[] = [],
+): boolean {
+  const upperRole = String(role || '').trim().toUpperCase();
+  const unitForPath: Record<string, string> = {
+    '/lounge': 'LOUNGE', '/store': 'STORE', '/carwash/pos': 'CARWASH',
+    '/carwash': 'CARWASH', '/attendants': 'CARWASH', '/kds': 'LOUNGE',
+  };
+  const requiredUnit = unitForPath[path];
+  if (!requiredUnit || !assignedUnits.includes(requiredUnit)) return false;
+  const allowedRoles: Record<string, string[]> = {
+    '/lounge': ['CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/store': ['CASHIER', 'STOREKEEPER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/carwash/pos': ['CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/carwash': ['ATTENDANT', 'CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/attendants': ['ATTENDANT', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/kds': ['KITCHEN', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+  };
+  return allowedRoles[path]?.includes(upperRole) ?? false;
 }
 
 /**

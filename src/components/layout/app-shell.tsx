@@ -13,6 +13,7 @@ import { toast } from '@/hooks/use-toast';
 import { TerminalLock } from '@/components/pos/terminal-lock';
 import { BusinessUnit } from '@/lib/types';
 import {
+  canRoleAccessUnitPath,
   clearObsoleteTerminalStorage,
   getRoleBaselinePaths,
   getRoleHomeRoute,
@@ -182,6 +183,16 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
 
     if (!isSuperAdmin && role && !isClientView && !isSetupPage) {
       const unitPages = ['/lounge', '/store', '/inventory', '/carwash/pos', '/carwash', '/attendants', '/kds'];
+      const legacyUnassignedAccess = profile?.approvalStatus === 'legacy' && (profile?.assignedUnits || []).length === 0;
+      if (role !== 'ADMIN' && !legacyUnassignedAccess && ['/lounge', '/store', '/carwash/pos', '/carwash', '/attendants', '/kds'].includes(pathname)
+        && !canRoleAccessUnitPath(role, pathname, profile?.assignedUnits || [])) {
+        const fallbackMap: Record<string, string> = { LOUNGE: '/lounge', STORE: '/store', CARWASH: '/carwash/pos' };
+        const fallback = (profile?.assignedUnits || [])
+          .map((unit) => fallbackMap[unit])
+          .find((path) => path && canRoleAccessUnitPath(role, path, profile?.assignedUnits || []));
+        router.replace(fallback || roleHome);
+        return;
+      }
       if (role !== 'ADMIN' && unitPages.includes(pathname)) {
         const units = profile?.assignedUnits || [];
         const legacyUnassignedAccess = profile?.approvalStatus === 'legacy' && units.length === 0;
@@ -197,7 +208,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
           return;
         }
       }
-      const baseline = getRoleBaselinePaths(role, isSuperAdmin);
+      const baseline = getRoleBaselinePaths(role, isSuperAdmin, profile?.assignedUnits || []);
       if (baseline.includes('*')) return;
 
       const allowedPaths = permMap ? permMap[role] || [] : [];
@@ -213,12 +224,13 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
 
           if (departmentalPages.includes(pathname)) {
             let authorized = false;
-            if (units.includes('LOUNGE') && (pathname === '/lounge' || pathname === '/kds')) authorized = true;
+            if (role === 'CASHIER' && units.includes('LOUNGE') && pathname === '/lounge') authorized = true;
             if (role === 'KITCHEN' && pathname === '/kds') authorized = true;
             if (role === 'STOREKEEPER' && pathname === '/store') authorized = true;
             if (role === 'ATTENDANT' && ['/carwash', '/attendants'].includes(pathname)) authorized = true;
-            if (units.includes('STORE') && pathname === '/store') authorized = true;
-            if (units.includes('CARWASH') && ['/carwash/pos', '/carwash', '/attendants'].includes(pathname)) {
+            if (role === 'CASHIER' && units.includes('STORE') && pathname === '/store') authorized = true;
+            if (role === 'CASHIER' && units.includes('CARWASH') && pathname === '/carwash/pos') authorized = true;
+            if (['MANAGER', 'SUPERVISOR'].includes(role) && units.includes('CARWASH') && ['/carwash', '/attendants'].includes(pathname)) {
               authorized = true;
             }
 

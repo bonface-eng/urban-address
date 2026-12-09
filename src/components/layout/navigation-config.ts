@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { TelegramIcon } from '@/components/icons/telegram-icon';
-import { getRoleBaselinePaths } from '@/lib/role-routing';
+import { canRoleAccessUnitPath, getRoleBaselinePaths } from '@/lib/role-routing';
 import {
   Activity,
   Award,
@@ -129,7 +129,7 @@ export function getVisibleNavGroups({
 }: NavigationAccess): NavGroup[] {
   if (!role && !isSuperAdmin) return [];
 
-  const baseline = getRoleBaselinePaths(role, isSuperAdmin);
+  const baseline = getRoleBaselinePaths(role, isSuperAdmin, assignedUnits);
   const roleAllowed = permMap?.[role || ''] || [];
   const upperRole = String(role || '').toUpperCase();
   const effectiveUnits =
@@ -148,8 +148,8 @@ export function getVisibleNavGroups({
     items: group.items.filter(item => {
       if (isSuperAdmin || baseline.includes('*')) return true;
       if (item.superOnly || !role) return false;
+      if (item.unit && !canRoleAccessUnitPath(role, item.href, effectiveUnits)) return false;
       if (!baseline.includes(item.href) && !roleAllowed.includes(item.href)) return false;
-      if (item.unit && !effectiveUnits.includes(item.unit)) return false;
       return true;
     }),
   })).filter(group => group.items.length > 0);
