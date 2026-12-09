@@ -44,7 +44,8 @@ export function DataErrorListener() {
     const handleRejection = (event: PromiseRejectionEvent) => { void report('UNHANDLED_REJECTION', event.reason); };
     const handlePermissionError = (error: FirestorePermissionError) => {
       const isHoldAction = error?.context?.path?.includes('held_bills');
-      void report('FIRESTORE_PERMISSION', {
+      void report(error?.context?.provider === 'FIRESTORE' ? 'FIRESTORE_PERMISSION' : 'SUPABASE_PERMISSION', {
+        provider: error?.context?.provider || 'SUPABASE',
         operation: error?.context?.operation,
         path: error?.context?.path,
       });

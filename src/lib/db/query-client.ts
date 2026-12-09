@@ -26,6 +26,7 @@ export interface FirestoreError extends Error {
   code: string;
   operationPath?: string;
   operationType?: 'set' | 'update' | 'delete';
+  authUserId?: string;
 }
 
 // =============================================================================
@@ -497,25 +498,37 @@ export class WriteBatch {
   private operations: Array<{
     path: string;
     type: NonNullable<FirestoreError['operationType']>;
+    client: SupabaseClient;
     run: () => Promise<void>;
   }> = [];
 
   set(docRef: DocumentReference<any>, data: any, options?: { merge?: boolean }) {
-    this.operations.push({ path: docRef.path, type: 'set', run: () => setDoc(docRef, data, options) });
+    this.operations.push({ path: docRef.path, type: 'set', client: getClient(docRef), run: () => setDoc(docRef, data, options) });
     return this;
   }
 
   update(docRef: DocumentReference<any>, data: Record<string, any>) {
-    this.operations.push({ path: docRef.path, type: 'update', run: () => updateDoc(docRef, data) });
+    this.operations.push({ path: docRef.path, type: 'update', client: getClient(docRef), run: () => updateDoc(docRef, data) });
     return this;
   }
 
   delete(docRef: DocumentReference<any>) {
-    this.operations.push({ path: docRef.path, type: 'delete', run: () => deleteDoc(docRef) });
+    this.operations.push({ path: docRef.path, type: 'delete', client: getClient(docRef), run: () => deleteDoc(docRef) });
     return this;
   }
 
   async commit(): Promise<void> {
+    const batchClient = this.operations[0]?.client;
+    let authUserId: string | undefined;
+    if (typeof batchClient?.auth?.getSession === 'function') {
+      const { data, error } = await batchClient.auth.getSession();
+      if (error || !data.session?.access_token) {
+        const authError = new Error('Your staff session is unavailable. Sign in again before completing this transaction.') as FirestoreError;
+        authError.code = 'unauthenticated';
+        throw authError;
+      }
+      authUserId = data.session.user.id;
+    }
     for (const operation of this.operations) {
       try {
         await operation.run();
@@ -524,6 +537,7 @@ export class WriteBatch {
           Object.assign(error, {
             operationPath: operation.path,
             operationType: operation.type,
+            ...(authUserId ? { authUserId } : {}),
           });
         }
         throw error;

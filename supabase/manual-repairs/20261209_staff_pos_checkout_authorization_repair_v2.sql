@@ -1,0 +1,319 @@
+-- V2: repair the verified vehicle upsert denial without broadening staff access.
+-- Reviewed against the connected project ebcztrtyvswmeyswaslq and the checked-in
+-- schema/migrations. This script is repeatable. It does not touch sales data,
+-- staff identities, roles, payments, inventory, or branch assignments.
+--
+-- Root cause confirmed: Car Wash checkout upserts public.vehicles by plate id.
+-- The live INSERT and UPDATE policies required carwash.queue edit. Rahab and
+-- Ruth are active CASHIERs with CARWASH access and orders.create, but neither
+-- has carwash.queue edit. Thus both sides of the upsert were denied. The prior
+-- V1 repair updated orders/inventory/carwash_jobs/incidents but omitted the
+-- vehicles table, so it could not fix this denial. The live orders policy has
+-- the expected authenticated scope and existing Cashier permission predicate;
+-- its policy helper evaluates true for both staff records under authenticated
+-- claims. See Section B before treating any separate orders 403 as fixed.
+
+-- SECTION A: PREFLIGHT SCHEMA, POLICY, GRANT AND TRIGGER INSPECTION (read-only)
+SELECT name AS requested_table,
+       to_regclass('public.' || quote_ident(name)) IS NOT NULL AS exists_in_public
+FROM (VALUES ('vehicles'), ('orders'), ('order_items'), ('sales'), ('sale_items'),
+             ('payments'), ('payment_transactions'), ('system_incidents'),
+             ('inventory'), ('carwash_jobs'), ('user_held_bills'), ('branches')) AS t(name)
+ORDER BY name;
+
+SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled,
+       c.relforcerowsecurity AS force_rls
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname IN ('vehicles','orders','order_items','system_incidents','inventory','carwash_jobs')
+ORDER BY c.relname;
+
+SELECT table_name, column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name IN ('vehicles','orders','order_items','system_incidents','inventory','carwash_jobs')
+ORDER BY table_name, ordinal_position;
+
+SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename IN ('vehicles','orders','order_items','system_incidents','inventory','carwash_jobs')
+ORDER BY tablename, policyname;
+
+SELECT table_name, grantee, privilege_type
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND table_name IN ('vehicles','orders','order_items','system_incidents','inventory','carwash_jobs')
+  AND grantee IN ('anon','authenticated','service_role')
+ORDER BY table_name, grantee, privilege_type;
+
+SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS arguments,
+       p.prosecdef AS security_definer, p.proconfig AS function_settings
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname IN ('is_staff','is_admin','is_kitchen','has_permission',
+    'has_unit_access','can_access_order_unit','owns_user','is_approved_customer',
+    'sync_order_items_from_order','validate_order_product_department',
+    'enforce_inventory_stock_rules','guard_vehicle_pos_write')
+ORDER BY p.proname;
+
+SELECT c.relname AS table_name, t.tgname AS trigger_name,
+       p.proname AS function_name, pg_get_triggerdef(t.oid) AS definition
+FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_proc p ON p.oid = t.tgfoid
+WHERE n.nspname = 'public' AND NOT t.tgisinternal
+  AND c.relname IN ('vehicles','orders','inventory','carwash_jobs')
+ORDER BY c.relname, t.tgname;
+
+-- SECTION B: STAFF IDENTITY AND AUTHORIZATION VALIDATION (read-only)
+-- This reports the actual profile-to-auth relationship and role/unit settings.
+-- It does not print email addresses, tokens, passwords, or service credentials.
+SELECT lower(p.display_name) AS staff_name, upper(p.role) AS role,
+       p.account_type, p.status, p.approval_status, p.assigned_units,
+       p.branch_ids, p.active_branch_id,
+       (u.id IS NOT NULL) AS auth_user_linked
+FROM public.profiles p
+LEFT JOIN auth.users u ON u.id = p.id
+WHERE lower(p.display_name) IN ('rahab mwangi', 'ruth wainaina')
+ORDER BY lower(p.display_name);
+
+SELECT role_id, permission_id, access_level
+FROM public.role_permissions
+WHERE role_id IN ('CASHIER','ATTENDANT','MANAGER','SUPERVISOR','ADMIN')
+  AND permission_id IN ('orders.create','carwash.queue','pos.carwash')
+ORDER BY role_id, permission_id;
+
+-- In the connected production database, the checked Cashier claims evaluate to
+-- is_staff=true, has_unit_access('CARWASH')=true, orders.create=true, and
+-- carwash.queue edit=false. The latter made the pre-repair vehicle policy fail.
+-- SQL Editor runs as its own database role, so auth.uid() here is not a live
+-- browser JWT. Do not treat a SQL Editor invocation as an end-to-end API test.
+
+-- Actual payment storage in this schema is on public.orders; line items are in
+-- public.order_items and generated by trg_sync_order_items. No public.sales,
+-- sale_items, or payments table exists in the inspected schema. Customer fleet
+-- records use public.user_fleet, not public.vehicles. Vehicle has no branch or
+-- owner columns; keep Car Wash unit authorization and loyalty fields protected.
+
+-- SECTION C: SAFE AUTHORIZATION AND VEHICLE UPSERT REPAIR
+BEGIN;
+DO $$
+BEGIN
+  IF to_regclass('public.vehicles') IS NULL OR to_regclass('public.orders') IS NULL
+     OR to_regclass('public.system_incidents') IS NULL
+     OR to_regclass('public.profiles') IS NULL
+     OR to_regclass('public.role_permissions') IS NULL THEN
+    RAISE EXCEPTION 'Expected Urban Address checkout schema is incomplete; no changes were made.';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.vehicles'::regclass)
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.orders'::regclass)
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.system_incidents'::regclass) THEN
+    RAISE EXCEPTION 'RLS must remain enabled on vehicles, orders, and incidents; no changes were made.';
+  END IF;
+  IF to_regprocedure('public.is_staff()') IS NULL
+     OR to_regprocedure('public.is_admin()') IS NULL
+     OR to_regprocedure('public.is_kitchen()') IS NULL
+     OR to_regprocedure('public.has_permission(text,text)') IS NULL
+     OR to_regprocedure('public.has_unit_access(text)') IS NULL
+     OR to_regprocedure('public.can_access_order_unit(text)') IS NULL
+     OR to_regprocedure('public.owns_user(text)') IS NULL
+     OR to_regprocedure('public.is_approved_customer()') IS NULL THEN
+    RAISE EXCEPTION 'Expected authorization helpers are missing; no changes were made.';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.guard_vehicle_pos_write()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = public, auth AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required for vehicle writes.' USING ERRCODE='42501';
+  END IF;
+
+  -- Preserve full vehicle-management access for administrators and assigned
+  -- Car Wash staff with queue edit permission.
+  IF public.is_admin()
+     OR (public.is_staff() AND NOT public.is_kitchen()
+       AND public.has_unit_access('CARWASH')
+       AND public.has_permission('carwash.queue','edit')) THEN
+    RETURN NEW;
+  END IF;
+
+  -- POS cashiers may create/refresh descriptive vehicle information, never
+  -- loyalty balances, customer loyalty ownership, plate identity, or record ids.
+  IF NOT (public.is_staff() AND NOT public.is_kitchen()
+      AND public.has_unit_access('CARWASH')
+      AND public.has_permission('orders.create','create')) THEN
+    RAISE EXCEPTION 'Vehicle write is not permitted for this staff role.' USING ERRCODE='42501';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.id IS DISTINCT FROM upper(btrim(NEW.plate_number))
+       OR NEW.loyalty_points IS DISTINCT FROM 0
+       OR NEW.total_loyalty_spend IS DISTINCT FROM 0
+       OR NEW.loyalty_customer_id IS NOT NULL
+       OR NEW.loyalty_reconciled_at IS NOT NULL
+       OR NEW.loyalty_reconciliation_id IS NOT NULL
+       OR NEW.firebase_id IS NOT NULL THEN
+      RAISE EXCEPTION 'POS vehicle creation cannot set ownership or loyalty fields.' USING ERRCODE='42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF (to_jsonb(NEW) - ARRAY['make','model','color','last_seen'])
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - ARRAY['make','model','color','last_seen']) THEN
+    RAISE EXCEPTION 'POS vehicle refresh cannot change identity or loyalty fields.' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_vehicle_pos_write ON public.vehicles;
+CREATE TRIGGER trg_guard_vehicle_pos_write
+BEFORE INSERT OR UPDATE ON public.vehicles
+FOR EACH ROW EXECUTE FUNCTION public.guard_vehicle_pos_write();
+
+DROP POLICY IF EXISTS "vehicles_write" ON public.vehicles;
+CREATE POLICY "vehicles_write" ON public.vehicles FOR INSERT TO authenticated
+WITH CHECK (
+  public.is_admin()
+  OR (public.is_staff() AND NOT public.is_kitchen()
+    AND public.has_unit_access('CARWASH')
+    AND (public.has_permission('orders.create','create')
+      OR public.has_permission('carwash.queue','edit')))
+);
+DROP POLICY IF EXISTS "vehicles_update" ON public.vehicles;
+CREATE POLICY "vehicles_update" ON public.vehicles FOR UPDATE TO authenticated
+USING (
+  public.is_admin()
+  OR (public.is_staff() AND NOT public.is_kitchen()
+    AND public.has_unit_access('CARWASH')
+    AND (public.has_permission('orders.create','create')
+      OR public.has_permission('carwash.queue','edit')))
+)
+WITH CHECK (
+  public.is_admin()
+  OR (public.is_staff() AND NOT public.is_kitchen()
+    AND public.has_unit_access('CARWASH')
+    AND (public.has_permission('orders.create','create')
+      OR public.has_permission('carwash.queue','edit')))
+);
+
+-- The existing live order predicates were confirmed correct for cashier role
+-- simulation. Recreate them only to keep this repair idempotent and aligned
+-- with V1's authenticated-only policy scope; no permission is added.
+DROP POLICY IF EXISTS "orders_insert" ON public.orders;
+CREATE POLICY "orders_insert" ON public.orders FOR INSERT TO authenticated
+WITH CHECK (
+  (public.is_staff() AND NOT public.is_kitchen()
+    AND public.can_access_order_unit(type)
+    AND public.has_permission('orders.create','create'))
+  OR (public.is_approved_customer() AND public.owns_user(customer_id)
+    AND status IN ('PENDING','UNPAID','AWAITING_PAYMENT') AND total >= 0)
+);
+DROP POLICY IF EXISTS "orders_update" ON public.orders;
+CREATE POLICY "orders_update" ON public.orders FOR UPDATE TO authenticated
+USING (
+  public.is_admin()
+  OR (public.is_staff() AND NOT public.is_kitchen()
+    AND public.can_access_order_unit(type)
+    AND public.has_permission('orders.create','create'))
+  OR (public.is_kitchen() AND upper(type)='LOUNGE'
+    AND public.has_unit_access('LOUNGE')
+    AND public.has_permission('kds.board','edit'))
+)
+WITH CHECK (
+  public.is_admin()
+  OR (public.is_staff() AND NOT public.is_kitchen()
+    AND public.can_access_order_unit(type)
+    AND public.has_permission('orders.create','create'))
+  OR (public.is_kitchen() AND upper(type)='LOUNGE'
+    AND public.has_unit_access('LOUNGE')
+    AND public.has_permission('kds.board','edit'))
+);
+
+DROP POLICY IF EXISTS "system_incidents_insert" ON public.system_incidents;
+CREATE POLICY "system_incidents_insert" ON public.system_incidents
+FOR INSERT TO authenticated
+WITH CHECK (
+  public.is_signed_in() AND public.owns_user(user_id) AND status='OPEN'
+  AND category IN ('CLIENT_ERROR','UNHANDLED_REJECTION','FIRESTORE_PERMISSION','SUPABASE_PERMISSION')
+);
+COMMIT;
+
+-- SECTION D: TRANSACTION AND TRIGGER REVIEW (read-only)
+SELECT c.relname AS table_name, t.tgname AS trigger_name,
+       p.proname AS function_name, p.prosecdef AS security_definer,
+       p.proconfig AS function_settings
+FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
+WHERE n.nspname='public' AND NOT t.tgisinternal
+  AND c.relname IN ('vehicles','orders','inventory','carwash_jobs')
+ORDER BY c.relname,t.tgname;
+
+-- SECTION E: POST-REPAIR VALIDATION (read-only)
+SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND c.relname IN ('vehicles','orders','system_incidents')
+ORDER BY c.relname;
+
+SELECT tablename,policyname,roles,cmd,qual,with_check
+FROM pg_policies
+WHERE schemaname='public'
+  AND policyname IN ('vehicles_write','vehicles_update','orders_insert','orders_update','system_incidents_insert')
+ORDER BY tablename,policyname;
+
+SELECT has_table_privilege('authenticated','public.vehicles','SELECT') AS vehicles_select_grant,
+       has_table_privilege('authenticated','public.vehicles','INSERT') AS vehicles_insert_grant,
+       has_table_privilege('authenticated','public.vehicles','UPDATE') AS vehicles_update_grant,
+       has_table_privilege('authenticated','public.orders','INSERT') AS orders_insert_grant,
+       has_table_privilege('authenticated','public.orders','UPDATE') AS orders_update_grant,
+       to_regprocedure('public.guard_vehicle_pos_write()') IS NOT NULL AS vehicle_guard_exists;
+
+-- Confirm no new policy added by this script has an unconditional predicate.
+SELECT tablename,policyname
+FROM pg_policies
+WHERE schemaname='public'
+  AND policyname IN ('vehicles_write','vehicles_update','orders_insert','orders_update','system_incidents_insert')
+  AND (qual='true' OR with_check='true');
+
+-- SECTION F: ROLLBACK AND RECOVERY
+-- Run only after review if rollback is required. This restores the live pre-V2
+-- vehicle predicates (queue edit only), preserves the V1 order predicates, and
+-- restores the previous owner-scoped incident policy. No row data is touched.
+-- BEGIN;
+-- DROP POLICY IF EXISTS "vehicles_write" ON public.vehicles;
+-- CREATE POLICY "vehicles_write" ON public.vehicles FOR INSERT TO public WITH CHECK (
+--   public.is_admin() OR (public.is_staff() AND NOT public.is_kitchen()
+--     AND public.has_unit_access('CARWASH') AND public.has_permission('carwash.queue','edit')));
+-- DROP POLICY IF EXISTS "vehicles_update" ON public.vehicles;
+-- CREATE POLICY "vehicles_update" ON public.vehicles FOR UPDATE TO public
+--   USING (public.is_admin() OR (public.is_staff() AND NOT public.is_kitchen()
+--     AND public.has_unit_access('CARWASH') AND public.has_permission('carwash.queue','edit')))
+--   WITH CHECK (public.is_admin() OR (public.is_staff() AND NOT public.is_kitchen()
+--     AND public.has_unit_access('CARWASH') AND public.has_permission('carwash.queue','edit')));
+-- DROP TRIGGER IF EXISTS trg_guard_vehicle_pos_write ON public.vehicles;
+-- DROP FUNCTION IF EXISTS public.guard_vehicle_pos_write();
+-- DROP POLICY IF EXISTS "orders_insert" ON public.orders;
+-- CREATE POLICY "orders_insert" ON public.orders FOR INSERT TO authenticated WITH CHECK (
+--   (public.is_staff() AND NOT public.is_kitchen() AND public.can_access_order_unit(type)
+--     AND public.has_permission('orders.create','create'))
+--   OR (public.is_approved_customer() AND public.owns_user(customer_id)
+--     AND status IN ('PENDING','UNPAID','AWAITING_PAYMENT') AND total >= 0));
+-- DROP POLICY IF EXISTS "orders_update" ON public.orders;
+-- CREATE POLICY "orders_update" ON public.orders FOR UPDATE TO authenticated
+--   USING (public.is_admin() OR (public.is_staff() AND NOT public.is_kitchen()
+--       AND public.can_access_order_unit(type) AND public.has_permission('orders.create','create'))
+--     OR (public.is_kitchen() AND upper(type)='LOUNGE' AND public.has_unit_access('LOUNGE')
+--       AND public.has_permission('kds.board','edit')))
+--   WITH CHECK (public.is_admin() OR (public.is_staff() AND NOT public.is_kitchen()
+--       AND public.can_access_order_unit(type) AND public.has_permission('orders.create','create'))
+--     OR (public.is_kitchen() AND upper(type)='LOUNGE' AND public.has_unit_access('LOUNGE')
+--       AND public.has_permission('kds.board','edit')));
+-- DROP POLICY IF EXISTS "system_incidents_insert" ON public.system_incidents;
+-- CREATE POLICY "system_incidents_insert" ON public.system_incidents FOR INSERT TO public
+--   WITH CHECK (public.is_signed_in() AND public.owns_user(user_id) AND status='OPEN'
+--     AND category IN ('CLIENT_ERROR','UNHANDLED_REJECTION','FIRESTORE_PERMISSION','SUPABASE_PERMISSION'));
+-- COMMIT;

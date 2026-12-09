@@ -423,6 +423,11 @@ const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
     'vehicle_model', 'vehicle_color', 'table_number', 'attendant_id', 'attendant_name',
     'carpet_dimensions', 'raw_data',
   ]),
+  vehicles: new Set([
+    'id', 'firebase_id', 'plate_number', 'make', 'model', 'color', 'last_seen',
+    'loyalty_points', 'total_loyalty_spend', 'loyalty_customer_id',
+    'loyalty_reconciled_at', 'loyalty_reconciliation_id', 'created_at', 'updated_at',
+  ]),
   user_held_bills: new Set([
     'id', 'firebase_id', 'user_id', 'cashier_uid', 'type', 'department', 'job_type', 'status', 'prep_status',
     'total', 'discount', 'tip', 'tax', 'payment_method', 'cashier_id', 'cashier_name',
@@ -494,7 +499,9 @@ export function documentToRow(
 
   if (docId) {
     row[resolved.pkColumn] = resolved.pkColumn === 'email' ? String(docId).toLowerCase() : docId;
-    row.firebase_id = docId;
+    // A vehicle's primary key is the normalized plate. Do not overwrite a
+    // legacy firebase_id when the vehicle is refreshed during a POS checkout.
+    if (resolved.table !== 'vehicles') row.firebase_id = docId;
     if (resolved.table === 'profiles' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(docId)) {
       row.id = docId;
     }
