@@ -9,6 +9,7 @@ export async function notifyCommittedSale(user: User | null, orderId: string) {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId }),
+      signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));

@@ -20,6 +20,7 @@ export async function notifyTelegramClientEvent(user: User | null, event: Telegr
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(event),
       keepalive: true,
+      signal: AbortSignal.timeout(5_000),
     });
   } catch (error) {
     console.warn('[TELEGRAM_EVENT_NOTIFY]', error);

@@ -566,6 +566,21 @@ export function onSnapshot<T = DocumentData>(
 
   // Subscribe to Supabase Realtime postgres_changes for the underlying table
   let channel: any = null;
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  let fallbackDelay = 2_000;
+  const clearFallback = () => {
+    if (fallbackTimer) clearTimeout(fallbackTimer);
+    fallbackTimer = undefined;
+  };
+  const scheduleFallbackFetch = () => {
+    if (!active || fallbackTimer) return;
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = undefined;
+      void fetchAndEmit();
+      fallbackDelay = Math.min(fallbackDelay * 2, 30_000);
+      scheduleFallbackFetch();
+    }, fallbackDelay);
+  };
   try {
     if (typeof client?.channel === 'function') {
       channelCounter += 1;
@@ -580,8 +595,15 @@ export function onSnapshot<T = DocumentData>(
           }
         )
         .subscribe((status: string, err?: Error) => {
+          if (status === 'SUBSCRIBED') {
+            fallbackDelay = 2_000;
+            clearFallback();
+          }
           if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
             console.warn('[REALTIME] subscription problem on ' + resolved.table + ': ' + status, err?.message || '');
+            // Keep the view fresh when Realtime is unavailable. This is a
+            // read-only fallback; writes and POS actions never wait on it.
+            scheduleFallbackFetch();
           }
         });
     }
@@ -591,6 +613,7 @@ export function onSnapshot<T = DocumentData>(
 
   return () => {
     active = false;
+    clearFallback();
     if (channel && typeof client?.removeChannel === 'function') {
       try {
         void client.removeChannel(channel);

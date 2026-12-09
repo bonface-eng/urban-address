@@ -6,26 +6,7 @@ import { useDb, useUser } from '@/lib/data';
 import { errorEmitter } from '@/lib/data';
 import { FirestorePermissionError } from '@/lib/data';
 import { toast } from '@/hooks/use-toast';
-
-function safeSummary(value: unknown) {
-  let raw: string;
-  try {
-    raw =
-      value instanceof Error
-        ? value.message
-        : typeof value === 'string'
-          ? value
-          : JSON.stringify(value ?? 'Unexpected application error') || String(value);
-  } catch {
-    raw = String(value ?? 'Unexpected application error');
-  }
-  return raw
-    .replace(/https?:\/\/\S+/gi, '[url]')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
-    .replace(/(?:\+?\d[\d ()-]{7,}\d)/g, '[phone]')
-    .replace(/(token|authorization|password|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
-    .slice(0, 1000);
-}
+import { safeIncidentSummary } from '@/lib/incident-utils';
 
 export function DataErrorListener() {
   const firestore = useDb();
@@ -35,11 +16,13 @@ export function DataErrorListener() {
     let lastReportAt = 0;
     const report = async (category: string, value: unknown) => {
       const now = Date.now();
-      if (!firestore || now - lastReportAt < 5000) return;
+      // The incidents RLS policy is deliberately owner-scoped and requires a
+      // signed-in Supabase identity. Do not send writes during auth hydration.
+      if (!firestore || !user?.uid || now - lastReportAt < 5000) return;
       lastReportAt = now;
       const incidentId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID() : 'incident-' + now;
-      const message = safeSummary(value);
+      const message = safeIncidentSummary(value);
       console.error('[SYSTEM INCIDENT]', { incidentId, category, message });
       try {
         await addDoc(collection(firestore, 'system_incidents'), {
@@ -49,7 +32,7 @@ export function DataErrorListener() {
           route: typeof window !== 'undefined' ? window.location.pathname.slice(0, 160) : '/',
           status: 'OPEN',
           createdAt: now,
-          userId: user?.uid || null,
+          userId: user.uid,
           userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : 'unknown',
         });
       } catch (writeError) {
