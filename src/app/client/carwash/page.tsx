@@ -213,7 +213,9 @@ export default function CarwashBookingPage() {
         vehicleColor: vehicleColor,
         service: activeServiceData!.name,
         price: total,
-        commission: activeServicePrice * ((activeServiceData!.commission ?? 30) / 100),
+        // A booking is not commission-eligible until its order is paid and the
+        // assigned attendant completes the service. The database owns the rate.
+        commission: 0,
         status: 'QUEUED' as const,
         attendantId: 'Unassigned',
         timestamp: Date.now(),

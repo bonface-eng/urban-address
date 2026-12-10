@@ -70,6 +70,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { createPaystackRecipient } from '@/lib/actions';
+import { sumMoney } from '@/lib/money';
 
 const PAYSTACK_TRANSFERS_URL = "https://dashboard.paystack.com/#/transfers";
 
@@ -122,6 +123,7 @@ export default function PayrollManagementPage() {
     const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
 
     return allJobs.filter(job => {
+      if (job.status !== 'COMPLETED' || job.commissionVerified !== true) return false;
       if (dateFilter === 'TODAY') return job.timestamp >= startOfToday;
       if (dateFilter === 'YESTERDAY') return job.timestamp >= startOfYesterday && job.timestamp < startOfToday;
       if (dateFilter === 'WEEK') return job.timestamp >= startOfWeek;
@@ -137,8 +139,8 @@ export default function PayrollManagementPage() {
       const staffAdvances = advances?.filter((a: any) => a.userId === member.uid) || [];
       
       const isAttendant = member.role === 'ATTENDANT';
-      const commissions = staffJobs.reduce((sum, j) => sum + (j.commission || 0), 0);
-      const tips = staffJobs.reduce((sum, j) => sum + (j.tip || 0), 0);
+      const commissions = sumMoney(staffJobs.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
+      const tips = sumMoney(staffJobs.map(j => j.tip || 0));
       const totalAdvances = staffAdvances.reduce((sum: number, a: any) => sum + (a.amount || 0), 0);
       
       const baseSalary = isAttendant ? 0 : (member.baseSalary || 0);

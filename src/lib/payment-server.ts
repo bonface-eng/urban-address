@@ -74,12 +74,8 @@ export async function markOrderPaid(input: {
     if (!orderSnap.exists) throw new Error('ORDER_NOT_FOUND');
     const order = orderSnap.data()!;
     if (order.status === 'PAID' || order.paymentStatus === 'PAID') return;
-    const carwashJobRef = order.type === 'CARWASH' ? db.collection('carwash_jobs').doc(input.orderId) : null;
     const heldBillRef = order.cashierId ? db.collection('users').doc(String(order.cashierId)).collection('held_bills').doc(input.orderId) : null;
-    const [carwashJobSnap, heldBillSnap] = await Promise.all([
-      carwashJobRef ? transaction.get(carwashJobRef) : Promise.resolve(null),
-      heldBillRef ? transaction.get(heldBillRef) : Promise.resolve(null),
-    ]);
+    const heldBillSnap = heldBillRef ? await transaction.get(heldBillRef) : null;
     if (Number(order.paymentAmount ?? order.total) !== input.amount) throw new Error('PAYMENT_AMOUNT_MISMATCH');
     if (order.paymentMethod !== input.provider) throw new Error('PAYMENT_PROVIDER_MISMATCH');
 
@@ -113,19 +109,6 @@ export async function markOrderPaid(input: {
       inventorySynced: true, gatewayResponse: 'PROVIDER_VERIFIED'
     });
     if (heldBillRef && heldBillSnap?.exists) transaction.delete(heldBillRef);
-    if (carwashJobRef && !carwashJobSnap?.exists) {
-      transaction.create(carwashJobRef, {
-        orderId: input.orderId, jobType: order.jobType || 'VEHICLE',
-        plateNumber: order.plateNumber || '', vehicleMake: order.vehicleMake || '',
-        vehicleModel: order.vehicleModel || '', vehicleColor: order.vehicleColor || '',
-        carpetDimensions: order.carpetDimensions || null,
-        service: items.length === 1 ? String(items[0].name || 'Carwash service') : `${items.length} Services`,
-        price: input.amount, commission: Number(order.commission || 0),
-        status: 'QUEUED', attendantId: order.attendantId || 'Unassigned',
-        attendantName: order.attendantName || 'Unassigned', timestamp: Date.now(),
-        customerId: order.customerId || null,
-      });
-    }
     if (!outboxSnap.exists) transaction.create(outboxRef, {
       type: 'PAYMENT_RECEIPT', orderId: input.orderId, status: 'PENDING',
       createdAt: Date.now(), attemptCount: 0
