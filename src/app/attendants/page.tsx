@@ -73,6 +73,7 @@ import { exportAsReceiptText } from '@/lib/csv-export';
 import { adminCreateUser, adminDeleteUser } from '@/lib/actions';
 import { HardwareService } from '@/lib/hardware-service';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
+import { sumMoney } from '@/lib/money';
 
 export default function AttendantsPage() {
   const firestore = useDb();
@@ -114,6 +115,7 @@ export default function AttendantsPage() {
     const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
 
     return allActiveJobs.filter(job => {
+      if (job.status !== 'COMPLETED' || job.commissionVerified !== true) return false;
       if (dateFilter === 'CUSTOM') {
         const start = startDate ? new Date(startDate).setHours(0, 0, 0, 0) : 0;
         const end = endDate ? new Date(endDate).setHours(23, 59, 59, 999) : Infinity;
@@ -137,8 +139,8 @@ export default function AttendantsPage() {
   const getAttendantStats = (attendant: UserProfile) => {
     const jobs = filteredJobsByTime.filter(j => j.attendantId === attendant.uid || j.attendantId === attendant.displayName);
     const revenue = jobs.reduce((sum, j) => sum + (j.price || 0), 0);
-    const commissions = jobs.reduce((sum, j) => sum + (j.commission || 0), 0);
-    const tips = jobs.reduce((sum, j) => sum + (j.tip || 0), 0);
+    const commissions = sumMoney(jobs.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
+    const tips = sumMoney(jobs.map(j => j.tip || 0));
     return { 
       revenue, 
       commissions, 
@@ -151,8 +153,8 @@ export default function AttendantsPage() {
 
   const totals = useMemo(() => {
     const revenue = filteredJobsByTime.reduce((sum, j) => sum + (j.price || 0), 0);
-    const commissions = filteredJobsByTime.reduce((sum, j) => sum + (j.commission || 0), 0);
-    const tips = filteredJobsByTime.reduce((sum, j) => sum + (j.tip || 0), 0);
+    const commissions = sumMoney(filteredJobsByTime.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
+    const tips = sumMoney(filteredJobsByTime.map(j => j.tip || 0));
     return { revenue, commissions, tips, totalPayouts: commissions + tips };
   }, [filteredJobsByTime]);
 
@@ -175,7 +177,7 @@ export default function AttendantsPage() {
       items: stats.jobs.map(j => ({
         name: j.service,
         plate: j.plateNumber,
-        price: (j.commission || 0) + (j.tip || 0), 
+        price: Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0)) + (j.tip || 0),
         time: new Date(j.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }))
     };

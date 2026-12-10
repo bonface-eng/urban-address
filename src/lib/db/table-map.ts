@@ -361,7 +361,7 @@ export function rowToDocument<T = Record<string, any>>(
         col.endsWith('_at') ||
         [
           'price', 'cost_price', 'stock_level', 'min_stock', 'total', 'discount',
-          'tip', 'tax', 'commission', 'commission_night_shift', 'base_salary',
+          'tip', 'tax', 'commission', 'commission_reversed_amount', 'commission_night_shift', 'base_salary',
           'total_spent', 'opening_cash', 'closing_cash', 'expected_cash',
           'actual_cash', 'variance', 'amount', 'payment_amount', 'cash_tendered',
           'change_due', 'before_stock', 'after_stock', 'delta', 'order_total',

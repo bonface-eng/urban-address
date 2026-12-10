@@ -239,6 +239,10 @@ export interface CarwashJob {
   price: number;
   tip?: number;
   commission: number;
+  commissionVerified?: boolean;
+  commissionReversedAmount?: number;
+  commissionReversalReason?: string;
+  commissionReversedAt?: number;
   timestamp: number;
   customerId?: string;
   valetService?: string;

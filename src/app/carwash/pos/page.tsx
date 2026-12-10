@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { calculateCartTotal, calculatePercentageAmount, sumMoney } from '@/lib/money';
+import { calculateCartTotal } from '@/lib/money';
 import { getAuth } from '@/lib/db';
 import {
   Car,
@@ -611,7 +611,6 @@ export default function CarwashPOS() {
     setIsProcessing(true);
     setSaveError(null);
     const totalValue = calculateCartTotal(cart);
-    const totalCommission = sumMoney(cart.map(item => calculatePercentageAmount(calculateCartTotal([item]), item.commission ?? 30)));
     const attendantName = attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned';
 
     const orderData: any = {
@@ -657,23 +656,6 @@ export default function CarwashPOS() {
         });
       }
     }
-
-    batch.set(doc(collection(firestore, 'carwash_jobs')), {
-      orderId: orderRef.id,
-      jobType,
-      plateNumber: orderData.plateNumber,
-      vehicleMake: orderData.vehicleMake,
-      vehicleModel: orderData.vehicleModel,
-      vehicleColor: orderData.vehicleColor,
-      carpetDimensions: orderData.carpetDimensions,
-      service: cart.length === 1 ? cart[0].name : `${cart.length} Services`,
-      price: totalValue,
-      commission: totalCommission,
-      status: 'QUEUED',
-      attendantId: attendantId || 'Unassigned',
-      attendantName,
-      timestamp: Date.now(),
-    });
 
     if (jobType === 'VEHICLE' && orderData.plateNumber) {
       batch.set(
@@ -775,7 +757,6 @@ export default function CarwashPOS() {
         carpetDimensions: jobType === 'CARPET' ? carpetDimensions : null,
         attendantId: attendantId || 'Unassigned',
         attendantName: attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned',
-        commission: sumMoney(cart.map(item => calculatePercentageAmount(calculateCartTotal([item]), item.commission ?? 30))),
         customerId: selectedCustomer?.uid || null,
       };
       const orderRef = editingOrderId ? doc(firestore, 'orders', editingOrderId) : doc(collection(firestore, 'orders'));
