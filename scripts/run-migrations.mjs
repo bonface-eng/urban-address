@@ -23,10 +23,12 @@ async function runSqlFile(filePath) {
 (async () => {
   try {
     await client.connect();
-    const runOrderPath = path.resolve('migration-output', 'sql', 'RUN_ORDER.md');
-    const runOrderContent = fs.readFileSync(runOrderPath, 'utf-8');
-    const fileMatches = [...runOrderContent.matchAll(/^- \*\*File:\*\* `([^`]+)`/gm)];
-    const files = fileMatches.map(m => path.resolve(m[1]));
+    const migrationsDir = path.resolve('supabase', 'migrations');
+    const files = fs
+      .readdirSync(migrationsDir)
+      .filter((name) => name.endsWith('.sql'))
+      .sort()
+      .map((name) => path.join(migrationsDir, name));
     // Ensure we run inside a transaction for safety
     await client.query('BEGIN');
     for (const f of files) {

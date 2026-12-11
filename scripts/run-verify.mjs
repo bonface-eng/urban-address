@@ -17,7 +17,7 @@ const client = new Client({ connectionString: connStr });
 (async () => {
   try {
     await client.connect();
-    const sql = fs.readFileSync(path.resolve('migration-output', 'sql', '06_verify.sql'), 'utf-8');
+    const sql = fs.readFileSync(path.resolve('db', 'verify.sql'), 'utf-8');
     const res = await client.query(sql);
     console.log('Verification query results:');
     console.dir(res.rows, { depth: null });
