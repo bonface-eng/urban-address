@@ -515,6 +515,18 @@ export default function LoungePOS() {
     setIsProcessing(true);
     try {
       const batch = writeBatch(firestore);
+      // Restore stock levels for all items in the held bill before cancelling
+      if (order.items && Array.isArray(order.items)) {
+        for (const item of order.items) {
+          if (item.productId) {
+            const productRef = doc(firestore, 'inventory', item.productId);
+            batch.update(productRef, {
+              stockLevel: increment(item.quantity),
+              updatedAt: Date.now()
+            });
+          }
+        }
+      }
       batch.delete(doc(firestore, 'users', activeCashier.uid, 'held_bills', order.id));
       batch.set(
         doc(firestore, 'orders', order.id),

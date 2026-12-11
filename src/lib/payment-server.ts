@@ -82,15 +82,17 @@ export async function markOrderPaid(input: {
     if (order.paymentMethod !== input.provider) throw new Error('PAYMENT_PROVIDER_MISMATCH');
 
     const items = Array.isArray(order.items) ? order.items : [];
-    const productRefs = items.filter((item: any) => item?.productId)
-      .map((item: any) => db.collection('inventory').doc(String(item.productId)));
+    // Build product snapshots only for items with valid productId; skip null/undefined gracefully
+    const validItems = items.filter((item: any) => item && item.productId);
+    const productRefs = validItems.map((item: any) => db.collection('inventory').doc(String(item.productId)));
     const productSnaps = await Promise.all(productRefs.map((ref: any) => transaction.get(ref)));
-    let index = 0;
+    // Track valid-item index separately to align with pre-filtered productSnaps
+    let validIndex = 0;
     for (const item of items) {
       if (!item?.productId) continue;
       const quantity = Number(item.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('INVALID_ORDER_ITEM');
-      const productSnap = productSnaps[index++];
+      const productSnap = productSnaps[validIndex++];
       const expectedDepartment = order.department || null;
       if (expectedDepartment && productSnap.exists) {
         const product = productSnap.data() || {};

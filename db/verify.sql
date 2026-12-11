@@ -1,12 +1,29 @@
 -- =============================================================================
--- db/verify.sql (READ-ONLY)
--- Urban Auto Express — Post-Migration Verification Script for Supabase SQL Editor
--- =============================================================================
--- Run AFTER completing the ordered migration chain in docs/migration-run-order.md.
--- All checks are read-only SELECT assertions.
+-- db/verify.sql (READ-ONLY, tolerant of not-yet-applied migrations)
+-- Run in the Supabase SQL Editor. Safe to run before, during and after the
+-- migration chain: missing objects are reported as 'MISSING: ...' instead of
+-- aborting the script.
+-- Guarded sections return their result as XML text in a single "result" cell;
+-- click the cell to read it. An empty <row> list means "no rows".
 -- =============================================================================
 
--- 1. Verify partial unique index exists with WHERE (archived = false)
+-- 0. READINESS SUMMARY: what exists right now
+SELECT
+  to_regclass('public.inventory')                 IS NOT NULL AS inventory,
+  to_regclass('public.price_history')             IS NOT NULL AS price_history,
+  to_regclass('public.inventory_dedup_audit')     IS NOT NULL AS inventory_dedup_audit,
+  to_regclass('public.carwash_services')          IS NOT NULL AS carwash_services,
+  to_regclass('public.carwash_commission_ledger') IS NOT NULL AS carwash_commission_ledger,
+  to_regclass('public.public_catalogue')          IS NOT NULL AS public_catalogue,
+  to_regclass('public.user_held_bills')           IS NOT NULL AS user_held_bills,
+  EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='carwash_jobs'
+            AND column_name='commission_verified')            AS carwash_jobs_commission_verified,
+  EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='inventory'
+            AND column_name='department')                     AS inventory_department;
+
+-- 1. Partial unique index exists with WHERE (archived = false)
 SELECT
   indexname,
   indexdef,
@@ -15,19 +32,20 @@ FROM pg_indexes
 WHERE schemaname = 'public'
   AND tablename = 'inventory'
   AND indexname = 'inventory_unit_name_size_uidx';
+-- If this returns no rows, the index has not been created yet.
 
--- 2. Prove ZERO non-archived duplicate keys remain on the unique index expression
+-- 2. ZERO non-archived duplicate keys should remain (expect 0 rows)
 SELECT
   unit,
   lower(name) AS norm_name,
-  coalesce(size, '') AS norm_size,
+  coalesce(size::text, '') AS norm_size,
   count(*) AS active_count
 FROM public.inventory
 WHERE archived = false
-GROUP BY unit, lower(name), coalesce(size, '')
+GROUP BY unit, lower(name), coalesce(size::text, '')
 HAVING count(*) > 1;
 
--- 3. Verify all required tables, views, columns, and validated constraints exist
+-- 3a. Required tables / views
 WITH req_objects(object_kind, object_name) AS (
   VALUES
     ('table', 'public.inventory'),
@@ -35,14 +53,12 @@ WITH req_objects(object_kind, object_name) AS (
     ('table', 'public.inventory_dedup_audit'),
     ('table', 'public.carwash_services'),
     ('table', 'public.carwash_commission_ledger'),
-    ('view', 'public.public_catalogue')
+    ('view',  'public.public_catalogue')
 )
-SELECT
-  object_kind,
-  object_name,
-  to_regclass(object_name) IS NOT NULL AS exists_in_db
+SELECT object_kind, object_name, to_regclass(object_name) IS NOT NULL AS exists_in_db
 FROM req_objects;
 
+-- 3b. Required columns
 WITH req_cols(table_name, column_name) AS (
   VALUES
     ('inventory', 'original_name'),
@@ -73,6 +89,7 @@ LEFT JOIN information_schema.columns c
  AND c.column_name = r.column_name
 ORDER BY r.table_name, r.column_name;
 
+-- 3c. Constraints and validation state
 SELECT
   conrelid::regclass AS table_name,
   conname AS constraint_name,
@@ -88,7 +105,7 @@ WHERE connamespace = 'public'::regnamespace
   )
 ORDER BY table_name, constraint_name;
 
--- 4. Verify required triggers are present and enabled
+-- 4. Required triggers present and enabled ('O' = enabled)
 SELECT
   c.relname AS table_name,
   t.tgname AS trigger_name,
@@ -112,66 +129,102 @@ WHERE n.nspname = 'public'
   )
 ORDER BY c.relname, t.tgname;
 
--- 5. Verify inventory counts, source batches, archived losers, and dedup audit trail
+-- 5a. Inventory counts (works on any schema version)
 SELECT
   unit,
-  department,
-  count(*) FILTER (WHERE archived = false) AS active_or_non_archived_count,
-  count(*) FILTER (WHERE archived = true) AS archived_count,
-  count(*) FILTER (WHERE source_ref LIKE 'UAX-AUD-929831#%') AS lounge_uax_rows,
-  count(*) FILTER (WHERE source_ref LIKE 'UAX-AUD-957188#%') AS store_uax_rows,
-  count(*) FILTER (WHERE source_ref LIKE 'INVENTORY-PDF:%') AS pdf_source_rows
+  count(*) FILTER (WHERE archived = false) AS non_archived_count,
+  count(*) FILTER (WHERE archived = true)  AS archived_count,
+  count(*)                                 AS total_rows
 FROM public.inventory
-GROUP BY unit, department
-ORDER BY unit, department;
+GROUP BY unit
+ORDER BY unit;
 
-SELECT
-  unit,
-  normalized_name,
-  normalized_size,
-  survivor_id,
-  loser_id,
-  survivor_stock_before,
-  loser_stock,
-  survivor_stock_after,
-  survivor_price,
-  loser_price,
-  order_ref_count,
-  policy_note,
-  deduped_at
-FROM public.inventory_dedup_audit
-ORDER BY deduped_at DESC, unit, normalized_name;
+-- 5b. Inventory counts by department and source batch (needs department + source_ref)
+SELECT CASE
+  WHEN (SELECT count(*) FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='inventory'
+          AND column_name IN ('department','source_ref')) = 2
+  THEN query_to_xml($q$
+    SELECT
+      unit,
+      department,
+      count(*) FILTER (WHERE archived = false) AS active_or_non_archived_count,
+      count(*) FILTER (WHERE archived = true)  AS archived_count,
+      count(*) FILTER (WHERE source_ref LIKE 'UAX-AUD-929831#%') AS lounge_uax_rows,
+      count(*) FILTER (WHERE source_ref LIKE 'UAX-AUD-957188#%') AS store_uax_rows,
+      count(*) FILTER (WHERE source_ref LIKE 'INVENTORY-PDF:%')  AS pdf_source_rows
+    FROM public.inventory
+    GROUP BY unit, department
+    ORDER BY unit, department
+  $q$, true, false, '')::text
+  ELSE 'MISSING: inventory.department and/or inventory.source_ref not created yet. Run the inventory schema + department migrations first.'
+END AS result;
 
--- 6. Prove ZERO orphaned references from orders.items or user_held_bills.items
--- Expect 0 rows returned.
-WITH referenced_ids AS (
-  SELECT 'orders' AS src, o.id AS doc_id, elem ->> 'productId' AS product_id, elem ->> 'name' AS item_name
-  FROM public.orders o
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(o.items) = 'array' THEN o.items ELSE '[]'::jsonb END
-  ) AS elem
-  UNION ALL
-  SELECT 'user_held_bills' AS src, h.id AS doc_id, elem ->> 'productId' AS product_id, elem ->> 'name' AS item_name
-  FROM public.user_held_bills h
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(h.items) = 'array' THEN h.items ELSE '[]'::jsonb END
-  ) AS elem
-)
-SELECT r.src, r.doc_id, r.product_id, r.item_name
-FROM referenced_ids r
-WHERE NULLIF(r.product_id, '') IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM public.inventory i WHERE i.id = r.product_id)
-  AND NOT EXISTS (SELECT 1 FROM public.carwash_services s WHERE s.id = r.product_id)
-ORDER BY r.src, r.doc_id;
+-- 5c. Dedup audit trail (needs inventory_dedup_audit)
+SELECT CASE
+  WHEN to_regclass('public.inventory_dedup_audit') IS NOT NULL
+  THEN query_to_xml($q$
+    SELECT
+      unit, normalized_name, normalized_size, survivor_id, loser_id,
+      survivor_stock_before, loser_stock, survivor_stock_after,
+      survivor_price, loser_price, order_ref_count, policy_note, deduped_at
+    FROM public.inventory_dedup_audit
+    ORDER BY deduped_at DESC, unit, normalized_name
+  $q$, true, false, '')::text
+  ELSE 'MISSING: public.inventory_dedup_audit does not exist. The inventory dedup migration has not been applied yet.'
+END AS result;
 
--- 7. Verify Sales History commission objects & profile linkage
-SELECT
-  count(*) AS total_jobs,
-  count(*) FILTER (WHERE commission_verified = true) AS verified_jobs,
-  coalesce((SELECT count(*) FROM public.carwash_commission_ledger), 0) AS commission_ledger_entries
-FROM public.carwash_jobs;
+-- 6. Orphaned product references from orders / held bills (expect orphan_refs = 0)
+SELECT CASE
+  WHEN to_regclass('public.orders') IS NOT NULL
+   AND to_regclass('public.user_held_bills') IS NOT NULL
+   AND to_regclass('public.carwash_services') IS NOT NULL
+   AND to_regclass('public.inventory') IS NOT NULL
+  THEN query_to_xml($q$
+    WITH referenced_ids AS (
+      SELECT 'orders' AS src, o.id::text AS doc_id, elem ->> 'productId' AS product_id
+      FROM public.orders o
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(o.items) = 'array' THEN o.items ELSE '[]'::jsonb END
+      ) AS elem
+      UNION ALL
+      SELECT 'user_held_bills', h.id::text, elem ->> 'productId'
+      FROM public.user_held_bills h
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(h.items) = 'array' THEN h.items ELSE '[]'::jsonb END
+      ) AS elem
+    ),
+    orphans AS (
+      SELECT r.*
+      FROM referenced_ids r
+      WHERE NULLIF(r.product_id, '') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM public.inventory i WHERE i.id::text = r.product_id)
+        AND NOT EXISTS (SELECT 1 FROM public.carwash_services s WHERE s.id::text = r.product_id)
+    )
+    SELECT count(*) AS orphan_refs,
+           left(string_agg(src || ':' || doc_id || ':' || product_id, ', '), 2000) AS sample
+    FROM orphans
+  $q$, true, false, '')::text
+  ELSE 'MISSING: one of orders / user_held_bills / carwash_services / inventory does not exist.'
+END AS result;
 
--- 8. Verify RLS enabled flags, active policies, and role grants
+-- 7. Sales History commission objects
+SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='carwash_jobs'
+                 AND column_name='commission_verified')
+   AND to_regclass('public.carwash_commission_ledger') IS NOT NULL
+  THEN query_to_xml($q$
+    SELECT
+      count(*) AS total_jobs,
+      count(*) FILTER (WHERE commission_verified = true) AS verified_jobs,
+      (SELECT count(*) FROM public.carwash_commission_ledger) AS commission_ledger_entries
+    FROM public.carwash_jobs
+  $q$, true, false, '')::text
+  ELSE 'MISSING: carwash_jobs.commission_verified and/or carwash_commission_ledger not created yet. Run the commission migration first. This is also why Sales History shows "Commission ledger unavailable".'
+END AS result;
+
+-- 8a. RLS flags
 SELECT
   c.relname AS table_name,
   c.relrowsecurity AS rls_enabled
@@ -180,19 +233,13 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public'
   AND c.relkind = 'r'
   AND c.relname IN (
-    'inventory',
-    'price_history',
-    'inventory_dedup_audit',
-    'orders',
-    'order_items',
-    'user_held_bills',
-    'carwash_jobs',
-    'carwash_services',
-    'carwash_commission_ledger',
-    'profiles'
+    'inventory', 'price_history', 'inventory_dedup_audit', 'orders',
+    'order_items', 'user_held_bills', 'carwash_jobs', 'carwash_services',
+    'carwash_commission_ledger', 'profiles'
   )
 ORDER BY c.relname;
 
+-- 8b. Grants for anon / authenticated
 SELECT
   table_name,
   grantee,
@@ -201,13 +248,8 @@ FROM information_schema.table_privileges
 WHERE table_schema = 'public'
   AND grantee IN ('anon', 'authenticated')
   AND table_name IN (
-    'public_catalogue',
-    'inventory',
-    'price_history',
-    'inventory_dedup_audit',
-    'carwash_services',
-    'carwash_commission_ledger',
-    'orders'
+    'public_catalogue', 'inventory', 'price_history', 'inventory_dedup_audit',
+    'carwash_services', 'carwash_commission_ledger', 'orders'
   )
 GROUP BY table_name, grantee
 ORDER BY table_name, grantee;

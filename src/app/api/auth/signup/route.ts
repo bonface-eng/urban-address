@@ -305,13 +305,28 @@ export async function POST(request: NextRequest) {
 
     const resolvedRole = existingProfile?.role || 'CLIENT';
     stage = existingProfile ? 'profile_update' : 'profile_insert';
+    // Derive assigned_units from requested_units based on role for proper workspace access
+    let assignedUnits: string[] = [];
     if (existingProfile) {
+      if (requestsStaff) {
+        const role = requestedRole;
+        const allowedUnits = ['LOUNGE', 'STORE', 'CARWASH'];
+        const unitMap: Record<string, string[]> = {
+          CASHIER: requestedUnits.filter((u: string) => allowedUnits.includes(u)),
+          MANAGER: requestedUnits.filter((u: string) => allowedUnits.includes(u)),
+          SUPERVISOR: requestedUnits.filter((u: string) => allowedUnits.includes(u)),
+          STOREKEEPER: requestedUnits.filter((u: string) => u === 'STORE'),
+          ATTENDANT: requestedUnits.filter((u: string) => u === 'CARWASH'),
+          KITCHEN: requestedUnits.filter((u: string) => u === 'LOUNGE'),
+        };
+        assignedUnits = unitMap[role] || [];
+      }
       const { error: profileError } = await supaAdmin
         .from('profiles')
         .update({
           ...(requestsStaff ? {
             role: 'CLIENT', account_type: 'STAFF', is_super_admin: false, approval_status: 'pending',
-            requested_role: requestedRole, requested_units: requestedUnits, assigned_units: [], phone_number: phoneNumber, status: 'active', disabled: false,
+            requested_role: requestedRole, requested_units: requestedUnits, assigned_units: assignedUnits, phone_number: phoneNumber, status: 'active', disabled: false,
             approval_requested_at: new Date().toISOString(),
           } : {}),
           display_name: displayName,
@@ -345,7 +360,7 @@ export async function POST(request: NextRequest) {
         created_at_ms: now,
         ...(requestsStaff ? {
           account_type: 'STAFF', approval_status: 'pending', requested_role: requestedRole,
-          requested_units: requestedUnits, assigned_units: [], phone_number: phoneNumber, approval_requested_at: new Date().toISOString(),
+          requested_units: requestedUnits, assigned_units: assignedUnits, phone_number: phoneNumber, approval_requested_at: new Date().toISOString(),
         } : {}),
       });
       if (profileError) {
