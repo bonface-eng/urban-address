@@ -73,6 +73,6 @@ Every file in `supabase/migrations/` is transactional (`BEGIN; ... COMMIT;` or a
 
 > **Zero data deletion:** Never run `DELETE`, `TRUNCATE`, or `DROP TABLE` to roll back migrations `12`–`31`. Use additive reversals only:
 
-- **To unarchive a deduped loser row (`12` / `31`)**: Inspect `public.inventory_dedup_audit` for `(survivor_id, loser_id, stock_before_loser)`, resolve the name/size difference first so it does not violate `inventory_unit_name_size_uidx`, then `UPDATE public.inventory SET archived = false, is_active = true WHERE id = '<loser_id>';`. Never delete audit rows.
+- **To unarchive a deduped loser row (`12` / `31`)**: Inspect `public.inventory_dedup_audit` for `(survivor_id, loser_id, loser_stock, survivor_stock_after)`, resolve the name/size difference first so it does not violate `inventory_unit_name_size_uidx`, then `UPDATE public.inventory SET archived = false, is_active = true WHERE id = '<loser_id>';`. Never delete audit rows.
 - **To undo SQL Editor maintenance allowance on `protect_inventory_department_changes()` (`22` / `31`)**: Re-apply the stricter function body from `supabase/migrations/20261208000024_fix_pos_hold_order_department_and_rls.sql` (lines 26–61).
 - **To roll back `create_paid_carwash_job()` UUID matching (`31`)**: Re-apply `create_paid_carwash_job()` and `protect_carwash_job_commission()` from `supabase/migrations/20261210000028_restore_paid_carwash_commissions.sql`.

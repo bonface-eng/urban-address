@@ -84,8 +84,7 @@ WHERE connamespace = 'public'::regnamespace
     'inventory_department_check',
     'orders_department_check',
     'user_held_bills_department_check',
-    'inventory_price_check',
-    'carwash_commission_ledger_amount_check'
+    'inventory_price_check'
   )
 ORDER BY table_name, constraint_name;
 
@@ -105,8 +104,10 @@ WHERE n.nspname = 'public'
     'trg_inventory_price_change',
     'trg_protect_inventory_department_changes',
     'trg_validate_order_product_department',
+    'trg_validate_held_bill_product_department',
     'trg_create_paid_carwash_job',
     'trg_protect_carwash_job_commission',
+    'trg_reverse_carwash_commission_on_refund',
     'trg_sync_order_items'
   )
 ORDER BY c.relname, t.tgname;
@@ -126,19 +127,20 @@ ORDER BY unit, department;
 
 SELECT
   unit,
-  norm_name,
-  norm_size,
+  normalized_name,
+  normalized_size,
   survivor_id,
   loser_id,
-  stock_before_loser,
-  stock_after_survivor,
-  price_conflict,
-  order_ref_count_survivor,
-  order_ref_count_loser,
-  resolution_reason,
-  resolved_at
+  survivor_stock_before,
+  loser_stock,
+  survivor_stock_after,
+  survivor_price,
+  loser_price,
+  order_ref_count,
+  policy_note,
+  deduped_at
 FROM public.inventory_dedup_audit
-ORDER BY resolved_at DESC, unit, norm_name;
+ORDER BY deduped_at DESC, unit, normalized_name;
 
 -- 6. Prove ZERO orphaned references from orders.items or user_held_bills.items
 -- Expect 0 rows returned.
