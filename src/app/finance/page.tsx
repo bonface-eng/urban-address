@@ -51,6 +51,7 @@ import { toast } from '@/hooks/use-toast';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
+import { fromMinorUnits, sumMoney, toMinorUnits } from '@/lib/money';
 
 export default function FinanceDashboard() {
   const firestore = useDb();
@@ -99,11 +100,11 @@ export default function FinanceDashboard() {
   const { data: reconciliations } = useCollection<Reconciliation>(reconciliationsQuery);
 
   const expectedCash = useMemo(() => {
-    return todayCashOrders?.reduce((sum, o) => sum + o.total, 0) || 0;
+    return sumMoney((todayCashOrders || []).map(o => Number(o.total) || 0));
   }, [todayCashOrders]);
 
   const pendingCount = requests?.filter(r => r.status === 'PENDING').length || 0;
-  const totalSpend = requests?.filter(r => r.status === 'APPROVED').reduce((sum, r) => sum + r.amount, 0) || 0;
+  const totalSpend = sumMoney((requests?.filter(r => r.status === 'APPROVED') || []).map(r => Number(r.amount) || 0));
 
   const handlePrintVoucher = (request: PettyCashRequest) => {
     const data = {
@@ -206,7 +207,7 @@ export default function FinanceDashboard() {
     e.preventDefault();
     if (!firestore || !profile || !actualCash) return;
     setIsReconciling(true);
-    const variance = Number(actualCash) - expectedCash;
+    const variance = fromMinorUnits(toMinorUnits(Number(actualCash)) - toMinorUnits(expectedCash));
     try {
       const reconciliationRef = await addDoc(collection(firestore, 'reconciliations'), {
         userId: profile.uid,

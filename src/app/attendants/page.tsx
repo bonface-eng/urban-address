@@ -137,25 +137,27 @@ export default function AttendantsPage() {
   }, [staff, searchTerm]);
 
   const getAttendantStats = (attendant: UserProfile) => {
-    const jobs = filteredJobsByTime.filter(j => j.attendantId === attendant.uid || j.attendantId === attendant.displayName);
-    const revenue = jobs.reduce((sum, j) => sum + (j.price || 0), 0);
+    const jobs = filteredJobsByTime.filter(
+      j => j.attendantId === attendant.uid || (attendant.id && j.attendantId === attendant.id) || j.attendantId === attendant.displayName
+    );
+    const revenue = sumMoney(jobs.map(j => j.price || 0));
     const commissions = sumMoney(jobs.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
     const tips = sumMoney(jobs.map(j => j.tip || 0));
     return { 
       revenue, 
       commissions, 
       tips, 
-      totalYield: commissions + tips, 
+      totalYield: sumMoney([commissions, tips]), 
       count: jobs.length, 
       jobs 
     };
   };
 
   const totals = useMemo(() => {
-    const revenue = filteredJobsByTime.reduce((sum, j) => sum + (j.price || 0), 0);
+    const revenue = sumMoney(filteredJobsByTime.map(j => j.price || 0));
     const commissions = sumMoney(filteredJobsByTime.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
     const tips = sumMoney(filteredJobsByTime.map(j => j.tip || 0));
-    return { revenue, commissions, tips, totalPayouts: commissions + tips };
+    return { revenue, commissions, tips, totalPayouts: sumMoney([commissions, tips]) };
   }, [filteredJobsByTime]);
 
   const handlePrintPayout = (attendant: UserProfile) => {
@@ -177,7 +179,7 @@ export default function AttendantsPage() {
       items: stats.jobs.map(j => ({
         name: j.service,
         plate: j.plateNumber,
-        price: Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0)) + (j.tip || 0),
+        price: sumMoney([Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0)), j.tip || 0]),
         time: new Date(j.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }))
     };

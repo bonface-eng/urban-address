@@ -135,16 +135,18 @@ export default function PayrollManagementPage() {
     if (!staff) return [];
     
     return staff.map(member => {
-      const staffJobs = filteredJobsByTime.filter(j => j.attendantId === member.uid || j.attendantId === member.displayName);
-      const staffAdvances = advances?.filter((a: any) => a.userId === member.uid) || [];
+      const staffJobs = filteredJobsByTime.filter(
+        j => j.attendantId === member.uid || (member.id && j.attendantId === member.id) || j.attendantId === member.displayName
+      );
+      const staffAdvances = advances?.filter((a: any) => a.userId === member.uid || (member.id && a.userId === member.id)) || [];
       
       const isAttendant = member.role === 'ATTENDANT';
       const commissions = sumMoney(staffJobs.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
       const tips = sumMoney(staffJobs.map(j => j.tip || 0));
-      const totalAdvances = staffAdvances.reduce((sum: number, a: any) => sum + (a.amount || 0), 0);
+      const totalAdvances = sumMoney(staffAdvances.map((a: any) => a.amount || 0));
       
       const baseSalary = isAttendant ? 0 : (member.baseSalary || 0);
-      const totalYield = baseSalary + commissions + tips - totalAdvances;
+      const totalYield = sumMoney([baseSalary, commissions, tips, -totalAdvances]);
       
       return {
         ...member,
@@ -159,13 +161,13 @@ export default function PayrollManagementPage() {
   }, [staff, filteredJobsByTime, searchTerm, advances]);
 
   const totals = useMemo(() => {
-    return payrollData.reduce((acc, curr) => ({
-      baseSalary: acc.baseSalary + curr.baseSalary,
-      commissions: acc.commissions + curr.commissions,
-      tips: acc.tips + curr.tips,
-      advances: acc.advances + curr.totalAdvances,
-      yield: acc.yield + curr.totalYield
-    }), { baseSalary: 0, commissions: 0, tips: 0, advances: 0, yield: 0 });
+    return {
+      baseSalary: sumMoney(payrollData.map(curr => curr.baseSalary)),
+      commissions: sumMoney(payrollData.map(curr => curr.commissions)),
+      tips: sumMoney(payrollData.map(curr => curr.tips)),
+      advances: sumMoney(payrollData.map(curr => curr.totalAdvances)),
+      yield: sumMoney(payrollData.map(curr => curr.totalYield)),
+    };
   }, [payrollData]);
 
   const handleSyncPaystack = async (member: any) => {

@@ -76,7 +76,9 @@ export async function markOrderPaid(input: {
     if (order.status === 'PAID' || order.paymentStatus === 'PAID') return;
     const heldBillRef = order.cashierId ? db.collection('users').doc(String(order.cashierId)).collection('held_bills').doc(input.orderId) : null;
     const heldBillSnap = heldBillRef ? await transaction.get(heldBillRef) : null;
-    if (Number(order.paymentAmount ?? order.total) !== input.amount) throw new Error('PAYMENT_AMOUNT_MISMATCH');
+    if (toMinorUnits(Number(order.paymentAmount ?? order.total)) !== toMinorUnits(Number(input.amount))) {
+      throw new Error('PAYMENT_AMOUNT_MISMATCH');
+    }
     if (order.paymentMethod !== input.provider) throw new Error('PAYMENT_PROVIDER_MISMATCH');
 
     const items = Array.isArray(order.items) ? order.items : [];

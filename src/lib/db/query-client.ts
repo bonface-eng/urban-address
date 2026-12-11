@@ -597,10 +597,18 @@ export function onSnapshot<T = DocumentData>(
   // Subscribe to Supabase Realtime postgres_changes for the underlying table
   let channel: any = null;
   let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  let realtimeCoalesceTimer: ReturnType<typeof setTimeout> | undefined;
   let fallbackDelay = 2_000;
   const clearFallback = () => {
     if (fallbackTimer) clearTimeout(fallbackTimer);
     fallbackTimer = undefined;
+  };
+  const scheduleCoalescedRefresh = () => {
+    if (!active || realtimeCoalesceTimer) return;
+    realtimeCoalesceTimer = setTimeout(() => {
+      realtimeCoalesceTimer = undefined;
+      if (active) void fetchAndEmit();
+    }, 120);
   };
   const scheduleFallbackFetch = () => {
     if (!active || fallbackTimer) return;
@@ -621,7 +629,7 @@ export function onSnapshot<T = DocumentData>(
           'postgres_changes',
           { event: '*', schema: 'public', table: resolved.table },
           () => {
-            if (active) void fetchAndEmit();
+            scheduleCoalescedRefresh();
           }
         )
         .subscribe((status: string, err?: Error) => {
@@ -644,6 +652,10 @@ export function onSnapshot<T = DocumentData>(
   return () => {
     active = false;
     clearFallback();
+    if (realtimeCoalesceTimer) {
+      clearTimeout(realtimeCoalesceTimer);
+      realtimeCoalesceTimer = undefined;
+    }
     if (channel && typeof client?.removeChannel === 'function') {
       try {
         void client.removeChannel(channel);

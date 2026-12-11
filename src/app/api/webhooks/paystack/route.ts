@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as admin from '@/lib/db/admin';
 import crypto from 'crypto';
+import { toMinorUnits } from '@/lib/money';
 import { notifyTelegramOperations } from '@/lib/telegram/notifications';
 
 export const runtime = 'nodejs';
@@ -74,11 +75,24 @@ async function handleChargeSuccess(db: admin.firestore.Firestore, data: any) {
     const fresh = await transaction.get(orderDoc.ref);
     const order = fresh.data();
     if (!order) throw new Error('Order not found.');
-    const expectedAmount = Number(order.amountKobo ?? (Number(order.total) * 100));
+    const expectedAmount =
+      order.amountKobo !== undefined && order.amountKobo !== null
+        ? Number(order.amountKobo)
+        : toMinorUnits(Number(order.total || 0));
     if (!Number.isSafeInteger(expectedAmount) || expectedAmount !== amount) {
       throw new Error('Payment amount does not match the order.');
     }
     if (order.status === 'PAID') return;
+
+    const items = Array.isArray(order.items) ? (order.items as Array<{ productId?: unknown; quantity?: unknown }>) : [];
+    const productSnaps = await Promise.all(
+      items.map((item) => {
+        if (!item?.productId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
+          throw new Error('Invalid order item.');
+        }
+        return transaction.get(db.collection('inventory').doc(String(item.productId)));
+      })
+    );
 
     transaction.update(orderDoc.ref, {
       status: 'PAID',
@@ -86,16 +100,13 @@ async function handleChargeSuccess(db: admin.firestore.Firestore, data: any) {
       gatewayResponse: 'WEBHOOK_VERIFIED',
       inventorySynced: true
     });
-    if (Array.isArray(order.items)) {
-      for (const item of order.items) {
-        if (!item?.productId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
-          throw new Error('Invalid order item.');
-        }
-        transaction.update(db.collection('inventory').doc(String(item.productId)), {
-          stockLevel: admin.firestore.FieldValue.increment(-Number(item.quantity)),
-          updatedAt: Date.now()
-        });
-      }
+    for (let i = 0; i < items.length; i++) {
+      const productSnap = productSnaps[i];
+      if (!productSnap?.exists || productSnap.data()?.trackStock === false) continue;
+      transaction.update(productSnap.ref, {
+        stockLevel: admin.firestore.FieldValue.increment(-Number(items[i].quantity)),
+        updatedAt: Date.now()
+      });
     }
   });
 

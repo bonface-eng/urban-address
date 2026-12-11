@@ -329,9 +329,9 @@ export default function SalesHistoryPage() {
     const paid = metricOrders.filter(order => order.status === 'PAID');
     const pending = metricOrders.filter(order => order.status === 'PENDING');
     return {
-      volume: paid.reduce((sum, order) => sum + (Number(order.total) || 0), 0),
+      volume: sumMoney(paid.map(order => Number(order.total) || 0)),
       paidCount: paid.length,
-      pendingVolume: pending.reduce((sum, order) => sum + (Number(order.total) || 0), 0),
+      pendingVolume: sumMoney(pending.map(order => Number(order.total) || 0)),
       pendingCount: pending.length,
       commissionTotal: sumMoney(metricOrders
         .filter(order => order.type === 'CARWASH')
