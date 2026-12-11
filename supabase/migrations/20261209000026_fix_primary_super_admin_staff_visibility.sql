@@ -15,10 +15,10 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT public.is_signed_in() AND (
-    (public.current_user_role() = 'ADMIN' AND public.has_daily_admin_otp())
+    public.current_user_role() = 'ADMIN'
     OR public.current_user_role() IN ('MANAGER', 'SUPERVISOR', 'CASHIER', 'STOREKEEPER', 'ATTENDANT', 'KITCHEN')
     OR public.is_super_admin()
-    OR (public.is_primary_super_admin() AND public.is_full_auth())
+    OR public.is_primary_super_admin()
   );
 $$;
 
@@ -29,8 +29,8 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  SELECT public.is_full_auth() AND (
-    (public.current_user_role() = 'ADMIN' AND public.has_daily_admin_otp())
+  SELECT public.is_signed_in() AND (
+    public.current_user_role() = 'ADMIN'
     OR public.current_user_role() IN ('MANAGER', 'SUPERVISOR')
     OR public.is_super_admin()
     OR public.is_primary_super_admin()
@@ -54,7 +54,7 @@ DECLARE
 BEGIN
   IF NOT public.is_staff() THEN RETURN false; END IF;
   IF public.is_super_admin()
-     OR (public.is_primary_super_admin() AND public.is_full_auth()) THEN
+     OR public.is_primary_super_admin() THEN
     RETURN true;
   END IF;
   caller_role := public.current_user_role();

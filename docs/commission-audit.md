@@ -20,6 +20,7 @@ The current order model assigns one attendant to the whole ticket. That attribut
 | Medium | Refund callbacks could repeat or partial refunds could be incremental. | Refund rows use cumulative refund amounts as event keys and post only each newly reached reversal amount. |
 | Medium | Sales History did not show per-service attendant earnings or filter totals. | The view reads the ledger, displays service/rate/net/status per ticket, supports attendant filtering and date-filtered attendant totals, and reports ledger loading/error states. |
 | Medium | Purging held orders removed transaction history. | Sales History now records cancellation status and an audit event while retaining the order. |
+| High | Migrations 26/27 referenced `has_daily_admin_otp()` and `is_full_auth()` after migration 10 dropped those functions with `CASCADE`, which stopped a fresh ordered migration run. | Removed those stale references, retained active-profile and primary-admin checks, and added forward migration 30 so previously tracked installations receive the repair. |
 
 ## Worked examples
 
@@ -60,6 +61,6 @@ Use a read-only/reporting account for dry run. Keep the rates file and generated
 
 ## Verification
 
-Migrations 28 and 29 were applied in an isolated PostgreSQL-compatible fixture with representative `orders`, `carwash_jobs`, catalog, profile, audit, and normalized line tables. Verified: migration application, KES 200 two-line calculation, cumulative KES 150 refund reversal, commission write protection, paid/refunded line immutability, delete restriction, and append-only line revisions. This validates the changed migrations and trigger behavior; it is not a connection to the hosted Supabase project.
+All 30 migration files were applied in order in an isolated PostgreSQL-compatible fixture with Supabase auth/storage stubs and the repo's expected bootstrap users. PGlite does not bundle `pgcrypto` or `uuid-ossp`, so those two extension declaration statements were omitted in the fixture; UUID generation used the PostgreSQL built-in. The changed commission migrations were also exercised with representative `orders`, `carwash_jobs`, catalog, profile, audit, and normalized line tables: KES 200 two-line calculation, cumulative KES 150 refund reversal, commission write protection, paid/refunded line immutability, delete restriction, and append-only line revisions. This validates migration SQL against the local engine and Supabase-shaped dependencies; it is not a connection to the hosted Supabase project.
 
 The existing repository lint command reports substantial pre-existing violations across `src` (baseline 1,330 findings, including 633 errors). In this run, the full Vitest suite reported 184 passing tests, 6 skipped, and the same unrelated employee approval test failure (`src/app/employees/page.test.tsx:78`, missing `Jane Applicant`). Focused Sales History tests (2) and commission calculator tests (3) passed. Typecheck passed; the production build was rerun after these changes. No production Supabase migration was executed.

@@ -18,10 +18,10 @@ AS $$
       AND COALESCE(p.disabled,false)=false
       AND p.approval_status IN ('approved','legacy')
       AND (
-        (upper(p.role)='ADMIN' AND public.has_daily_admin_otp())
+        upper(p.role)='ADMIN'
         OR upper(p.role) IN ('MANAGER','SUPERVISOR','CASHIER','STOREKEEPER','ATTENDANT','KITCHEN')
         OR (upper(p.role)='SUPER_ADMIN' AND public.is_super_admin())
-        OR (public.is_primary_super_admin() AND public.is_full_auth())
+        OR public.is_primary_super_admin()
       )
   );
 $$;
@@ -33,8 +33,8 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  SELECT public.is_full_auth() AND public.is_staff() AND (
-    (public.current_user_role()='ADMIN' AND public.has_daily_admin_otp())
+  SELECT auth.uid() IS NOT NULL AND public.is_staff() AND (
+    public.current_user_role()='ADMIN'
     OR public.current_user_role() IN ('MANAGER','SUPERVISOR')
     OR public.is_super_admin()
     OR public.is_primary_super_admin()
