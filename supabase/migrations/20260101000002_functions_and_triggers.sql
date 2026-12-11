@@ -40,7 +40,17 @@ DECLARE
   item jsonb;
   idx integer := 0;
 BEGIN
-  DELETE FROM public.order_items WHERE order_id = NEW.id;
+  IF TG_OP = 'UPDATE' AND (
+    upper(COALESCE(OLD.status, '')) IN ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'CANCELLED')
+    OR upper(COALESCE(OLD.payment_status, '')) IN ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'CANCELLED')
+  ) AND NEW.items IS DISTINCT FROM OLD.items THEN
+    RAISE EXCEPTION 'Paid order line items are immutable; record a correction instead.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  UPDATE public.order_items
+     SET status = 'SUPERSEDED'
+   WHERE order_id = NEW.id AND status IS DISTINCT FROM 'SUPERSEDED';
   IF NEW.items IS NOT NULL AND jsonb_typeof(NEW.items) = 'array' THEN
     FOR item IN SELECT * FROM jsonb_array_elements(NEW.items) LOOP
       INSERT INTO public.order_items (

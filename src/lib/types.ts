@@ -250,6 +250,27 @@ export interface CarwashJob {
   carpetDimensions?: string;
 }
 
+export interface CarwashCommissionEntry {
+  id?: string;
+  ticketId: string;
+  lineItemId: string;
+  lineIndex: number;
+  productId?: string | null;
+  serviceName: string;
+  attendantId: string;
+  attendantName: string;
+  baseAmount: number;
+  rate: number | null;
+  commissionAmount: number;
+  entryType: 'EARNED' | 'REVERSAL' | 'ADJUSTMENT';
+  eventKey: string;
+  status: 'POSTED' | 'PENDING_REVIEW' | 'SUPERSEDED' | 'VOIDED';
+  calculationVersion: string;
+  currency: 'KES';
+  createdAt: string;
+  createdBy: string;
+}
+
 export interface AuditLog {
   id?: string;
   action: string;
