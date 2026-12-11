@@ -31,4 +31,20 @@ describe('Personnel Performance Tracking', () => {
     // Job count: 2
     expect(screen.getAllByText('2').length).toBeGreaterThan(0);
   });
+
+  it('matches jobs recorded against attendant profile id and sums commissions + tips in minor units', () => {
+    const mockStaff = [{ id: 'uuid-att-2', uid: 'legacy-att-2', displayName: 'Mary Wash', email: 'mary@urban.co.ke', role: 'ATTENDANT' }];
+    const now = Date.now();
+    const mockJobs = [
+      { id: 'j1', attendantId: 'uuid-att-2', status: 'COMPLETED', price: 0.1, commission: 0.1, tip: 0.2, commissionVerified: true, timestamp: now },
+      { id: 'j2', attendantId: 'legacy-att-2', status: 'COMPLETED', price: 0.2, commission: 0.2, tip: 0.1, commissionVerified: true, timestamp: now },
+    ];
+
+    mockUseCollection
+      .mockReturnValueOnce({ data: mockStaff, loading: false, error: null } as ReturnType<typeof mockUseCollection>)
+      .mockReturnValueOnce({ data: mockJobs, loading: false, error: null } as ReturnType<typeof mockUseCollection>);
+
+    render(<AttendantsPage />);
+    expect(screen.getAllByText(/KES 0\.6/i).length).toBeGreaterThan(0);
+  });
 });

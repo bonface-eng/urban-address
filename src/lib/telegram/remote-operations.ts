@@ -1,6 +1,24 @@
 import { Markup, Telegraf } from 'telegraf';
 import { getDbAdmin } from '@/lib/db/admin';
+import { fromMinorUnits, sumMoney, toMinorUnits } from '@/lib/money';
 import { logger } from '../logger';
+
+/** Computes net collected cash across shift orders without double-subtracting full refunds. */
+export function calculateNetCashSales(orderRows: Array<Record<string, unknown>>): number {
+  let totalMinor = 0;
+  for (const x of orderRows) {
+    const method = String(x?.paymentMethod || '').toUpperCase();
+    const isCash = method.includes('CASH') || Number(x?.cashTendered || 0) > 0;
+    if (!isCash) continue;
+    if (x?.status === 'REFUNDED' || x?.paymentStatus === 'REFUNDED') continue;
+    if (x?.status === 'PAID' || x?.paymentStatus === 'PAID' || x?.status === 'PARTIALLY_REFUNDED') {
+      const orderMinor = toMinorUnits(Number(x?.total || 0));
+      const refundedMinor = toMinorUnits(Number(x?.refundedAmount || x?.refundTotal || 0));
+      totalMinor += Math.max(0, orderMinor - refundedMinor);
+    }
+  }
+  return fromMinorUnits(totalMinor);
+}
 
 type Access = { role: 'OWNER' | 'MANAGER' | 'STAFF'; branchIds?: string[]; name?: string };
 const clean = (value: unknown, max = 180) => String(value ?? '').replace(/[<>\r\n]/g, ' ').trim().slice(0, max);
@@ -441,18 +459,10 @@ export function registerTelegramRemoteOperations(bot: Telegraf<any>) {
       const session = sessionSnap.data()!;
       if (!canSeeBranch(ctx.state.access as Access, session.branchId)) throw new Error('Session is outside your branch access.');
       const orders = await db.collection('orders').where('registerSessionId', '==', id).limit(500).get();
-      const cashSales = orders.docs.reduce((sum, d) => {
-        const x = d.data(), method = String(x.paymentMethod || '').toUpperCase();
-        const isCash = method.includes('CASH') || Number(x.cashTendered || 0) > 0;
-        if (!isCash) return sum;
-        if (x.status === 'REFUNDED' || x.paymentStatus === 'REFUNDED') return sum - Number(x.total || 0);
-        if (x.status === 'PAID' || x.paymentStatus === 'PAID' || x.status === 'PARTIALLY_REFUNDED') {
-          return sum + Number(x.total || 0) - Number(x.refundedAmount || x.refundTotal || 0);
-        }
-        return sum;
-      }, 0);
-      const expectedCash = Number(session.openingCash || 0) + cashSales;
-      const variance = actualCash - expectedCash, now = Date.now();
+      const cashSales = calculateNetCashSales(orders.docs.map(d => d.data()));
+      const expectedCash = sumMoney([Number(session.openingCash || 0), cashSales]);
+      const variance = fromMinorUnits(toMinorUnits(actualCash) - toMinorUnits(expectedCash));
+      const now = Date.now();
       const reconciliationRef = db.collection('reconciliations').doc();
       await db.runTransaction(async tx => {
         const current = await tx.get(sessionRef);

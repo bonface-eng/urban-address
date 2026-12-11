@@ -5,10 +5,8 @@ import json
 
 CLEANING_CSV = r"c:\Users\Gackstone_Baraka\Downloads\urban-address-main\migration-output\inventory\CLEANING_REPORT.csv"
 MIGRATION_DIR = r"c:\Users\Gackstone_Baraka\Downloads\urban-address-main\supabase\migrations"
-MIGRATION_OUTPUT_SQL = r"c:\Users\Gackstone_Baraka\Downloads\urban-address-main\migration-output\sql"
 
 os.makedirs(MIGRATION_DIR, exist_ok=True)
-os.makedirs(MIGRATION_OUTPUT_SQL, exist_ok=True)
 
 # 1. Schema migration
 SCHEMA_SQL = """-- Migration 12: Inventory schema adjustments, constraints, price_history, and public_catalogue view
@@ -36,9 +34,10 @@ ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS review_notes text;
 ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS source_ref text;
 ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS updated_by text;
 
--- Create unique index to prevent duplicate unit/name/size items
-CREATE UNIQUE INDEX IF NOT EXISTS inventory_unit_name_size_uidx 
-ON public.inventory (unit, lower(name), coalesce(size, ''));
+-- Create partial unique index to prevent non-archived duplicate unit/name/size items
+CREATE UNIQUE INDEX IF NOT EXISTS inventory_unit_name_size_uidx
+ON public.inventory (unit, lower(name), coalesce(size, ''))
+WHERE archived = false;
 
 -- 2. Create price_history table
 CREATE TABLE IF NOT EXISTS public.price_history (
@@ -129,8 +128,6 @@ GRANT SELECT ON public.inventory TO anon, authenticated;
 
 with open(os.path.join(MIGRATION_DIR, "20261128000012_inventory_schema_and_catalogue.sql"), "w", encoding="utf-8") as f:
     f.write(SCHEMA_SQL)
-with open(os.path.join(MIGRATION_OUTPUT_SQL, "12_inventory_schema_and_catalogue.sql"), "w", encoding="utf-8") as f:
-    f.write(SCHEMA_SQL)
 
 def escape_sql(val):
     if val is None:
@@ -194,34 +191,29 @@ def build_insert_migration(inserts, title, ref):
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
 ) VALUES 
 {vals}
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), EXCLUDED.review_notes),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
   updated_at = now();
 """)
     header = f"""-- {title}
 -- Source audit ref: {ref}
 -- Rows: {len(inserts)}
+BEGIN;
 """
-    return header + "\n".join(chunks)
+    return header + "\n".join(chunks) + "\nCOMMIT;\n"
 
 lounge_sql = build_insert_migration(lounge_inserts, "Import Lounge Inventory", "UAX-AUD-929831")
 store_sql = build_insert_migration(store_inserts, "Import Store Inventory", "UAX-AUD-957188")
 
 with open(os.path.join(MIGRATION_DIR, "20261128000013_import_lounge_inventory.sql"), "w", encoding="utf-8") as f:
     f.write(lounge_sql)
-with open(os.path.join(MIGRATION_OUTPUT_SQL, "13_import_lounge_inventory.sql"), "w", encoding="utf-8") as f:
-    f.write(lounge_sql)
 
 with open(os.path.join(MIGRATION_DIR, "20261128000014_import_store_inventory.sql"), "w", encoding="utf-8") as f:
-    f.write(store_sql)
-with open(os.path.join(MIGRATION_OUTPUT_SQL, "14_import_store_inventory.sql"), "w", encoding="utf-8") as f:
     f.write(store_sql)
 
 print("Generated migrations 12, 13, 14 successfully.")

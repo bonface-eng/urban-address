@@ -73,6 +73,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from '@/hooks/use-toast';
 import { AIBriefing } from '@/components/intelligence/ai-briefing';
+import { sumMoney } from '@/lib/money';
 import { ShiftReportDialog } from '@/components/pos/shift-report-dialog';
 import { generateShiftReportTxt, downloadTxtFile } from '@/lib/shift-report-utils';
 
@@ -171,15 +172,16 @@ export default function DashboardPage() {
   }, [rawHeldBills]);
 
   const pendingTotal = useMemo(() => {
-    return myHeldBills.reduce((sum, b) => sum + (b.total || 0), 0);
+    return sumMoney(myHeldBills.map(b => Number(b.total) || 0));
   }, [myHeldBills]);
 
   // Global backlog volume for Admin
   const globalBacklog = useMemo(() => {
     if (!allOrders || !isAdmin) return { count: 0, volume: 0, items: [] };
-    const pending = allOrders.filter(o => o.status === 'PENDING').slice(0, 10);
-    const volume = allOrders.filter(o => o.status === 'PENDING').reduce((s, o) => s + (o.total || 0), 0);
-    return { count: allOrders.filter(o => o.status === 'PENDING').length, volume, items: pending };
+    const allPending = allOrders.filter(o => o.status === 'PENDING');
+    const pending = allPending.slice(0, 10);
+    const volume = sumMoney(allPending.map(o => Number(o.total) || 0));
+    return { count: allPending.length, volume, items: pending };
   }, [allOrders, isAdmin]);
 
   const stats = useMemo(() => {
@@ -198,10 +200,10 @@ export default function DashboardPage() {
       return o.cashierId === profile?.uid;
     }) || [];
     
-    const loungeSales = baseOrders.filter(o => o.type === 'LOUNGE').reduce((sum, o) => sum + o.total, 0);
-    const storeSales = baseOrders.filter(o => o.type === 'STORE').reduce((sum, o) => sum + o.total, 0);
-    const carwashSales = baseOrders.filter(o => o.type === 'CARWASH').reduce((sum, o) => sum + o.total, 0);
-    const totalSales = loungeSales + storeSales + carwashSales;
+    const loungeSales = sumMoney(baseOrders.filter(o => o.type === 'LOUNGE').map(o => Number(o.total) || 0));
+    const storeSales = sumMoney(baseOrders.filter(o => o.type === 'STORE').map(o => Number(o.total) || 0));
+    const carwashSales = sumMoney(baseOrders.filter(o => o.type === 'CARWASH').map(o => Number(o.total) || 0));
+    const totalSales = sumMoney([loungeSales, storeSales, carwashSales]);
 
     const departmentalData = [
       { name: 'Lounge', value: loungeSales, color: 'hsl(35, 91%, 50%)' },

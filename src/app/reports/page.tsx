@@ -45,6 +45,7 @@ import { collection, query, where, orderBy, limit } from '@/lib/db';
 import { Order } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
+import { calculateLineTotal, sumMoney } from '@/lib/money';
 
 type DatePreset = 'TODAY' | 'YESTERDAY' | 'LAST_7_DAYS' | 'LAST_30_DAYS' | 'ALL_TIME' | 'CUSTOM';
 
@@ -118,27 +119,28 @@ export default function BusinessReports() {
 
   const stats = useMemo(() => {
     const periodPaid = filteredOrders;
-    const totalRevenue = periodPaid.reduce((sum, o) => sum + o.total, 0);
+    const totalRevenue = sumMoney(periodPaid.map(o => Number(o.total) || 0));
     const orderCount = periodPaid.length;
 
     const units = [
-      { name: 'Lounge', value: periodPaid.filter(o => o.type === 'LOUNGE').reduce((sum, o) => sum + o.total, 0), color: 'hsl(25, 100%, 50%)' },
-      { name: 'Retail', value: periodPaid.filter(o => o.type === 'STORE').reduce((sum, o) => sum + o.total, 0), color: 'hsl(240, 5.9%, 10%)' },
-      { name: 'Carwash', value: periodPaid.filter(o => o.type === 'CARWASH').reduce((sum, o) => sum + o.total, 0), color: 'hsl(240, 5.9%, 40%)' },
+      { name: 'Lounge', value: sumMoney(periodPaid.filter(o => o.type === 'LOUNGE').map(o => Number(o.total) || 0)), color: 'hsl(25, 100%, 50%)' },
+      { name: 'Retail', value: sumMoney(periodPaid.filter(o => o.type === 'STORE').map(o => Number(o.total) || 0)), color: 'hsl(240, 5.9%, 10%)' },
+      { name: 'Carwash', value: sumMoney(periodPaid.filter(o => o.type === 'CARWASH').map(o => Number(o.total) || 0)), color: 'hsl(240, 5.9%, 40%)' },
     ];
 
     const salesMap = new Map<string, { name: string, qty: number, total: number, unit: string }>();
     periodPaid.forEach(o => {
       o.items?.forEach(item => {
+        const lineTotal = calculateLineTotal(Math.max(0, Number(item.price) || 0), Math.max(0.01, Number(item.quantity) || 1));
         const existing = salesMap.get(item.productId);
         if (existing) {
           existing.qty += item.quantity;
-          existing.total += (item.price * item.quantity);
+          existing.total = sumMoney([existing.total, lineTotal]);
         } else {
           salesMap.set(item.productId, {
             name: item.name,
             qty: item.quantity,
-            total: (item.price * item.quantity),
+            total: lineTotal,
             unit: o.type
           });
         }
@@ -170,7 +172,7 @@ export default function BusinessReports() {
           type: 'SYSTEM-REPORT',
           reportType: 'INVENTORY-REPORT',
           displayTitle: `MOVEMENT: ${periodLabel}`,
-          total: stats.itemSales.reduce((sum, i) => sum + i.total, 0),
+          total: sumMoney(stats.itemSales.map(i => i.total)),
           timestamp: Date.now(),
           items: stats.itemSales.map(i => ({ name: i.name, quantity: i.qty, price: i.total / i.qty }))
         };

@@ -1,4 +1,8 @@
 -- Add an authoritative product department while retaining Store unit transaction/terminal compatibility.
+-- Idempotent & safe in Supabase SQL Editor and Supabase CLI (allows auth.uid() IS NULL / postgres / service_role maintenance).
+BEGIN;
+
+ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS source_external_id text;
 ALTER TABLE public.inventory ADD COLUMN IF NOT EXISTS department text;
 ALTER TABLE public.inventory DROP CONSTRAINT IF EXISTS inventory_department_check;
 ALTER TABLE public.inventory ADD CONSTRAINT inventory_department_check
@@ -6,6 +10,47 @@ ALTER TABLE public.inventory ADD CONSTRAINT inventory_department_check
     AND (department = unit OR (department = 'AUTO_ACCESSORIES' AND unit = 'STORE'))));
 CREATE INDEX IF NOT EXISTS idx_inventory_department_category
   ON public.inventory (department, category, archived, name);
+
+-- Define/refresh the department guard BEFORE backfill UPDATEs so an already-installed
+-- trigger from an earlier run never blocks SQL Editor / CLI maintenance updates.
+CREATE OR REPLACE FUNCTION public.protect_inventory_department_changes()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
+BEGIN
+  IF auth.uid() IS NULL
+     OR current_setting('request.jwt.claim.role', true) = 'service_role'
+     OR current_user IN ('postgres', 'service_role', 'supabase_admin')
+  THEN
+    IF TG_OP = 'INSERT' AND NEW.department IS NULL THEN
+      IF NEW.unit IN ('LOUNGE', 'CARWASH') THEN
+        NEW.department := NEW.unit;
+      ELSIF NEW.unit = 'STORE' AND COALESCE(NEW.needs_review, false) = false THEN
+        NEW.department := 'STORE';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.department IS NULL THEN
+      IF NEW.unit IN ('LOUNGE', 'CARWASH') THEN
+        NEW.department := NEW.unit;
+      ELSIF NEW.unit = 'STORE' AND COALESCE(NEW.needs_review, false) = false THEN
+        NEW.department := 'STORE';
+      END IF;
+    END IF;
+
+    IF NEW.department IS NOT NULL AND NEW.department <> NEW.unit AND NOT public.is_admin() THEN
+      RAISE EXCEPTION 'Only an administrator can assign a product to another department.' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.department IS DISTINCT FROM OLD.department AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'Only an administrator can change a product department.' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
 
 -- Lounge and Carwash catalog rows keep their established department identity.
 UPDATE public.inventory SET department = unit
@@ -190,18 +235,33 @@ UPDATE public.inventory AS i SET
     ELSE i.review_notes END,
   updated_at = now()
 FROM ua_product_department_classification AS c
-WHERE i.unit = 'STORE' AND i.source_external_id = c.source_external_id;
+WHERE i.unit = 'STORE'
+  AND i.source_external_id = c.source_external_id
+  AND i.department IS NULL
+  AND COALESCE(i.review_notes, '') NOT ILIKE '%Department is unclear%'
+  AND COALESCE(i.review_notes, '') NOT ILIKE '%Universal first-aid kit%'
+  AND COALESCE(i.review_notes, '') NOT ILIKE '%Department classification requires%';
 
 -- Separate car electronics and wheel hardware from body accessories; leave universal first-aid stock for review.
 UPDATE public.inventory SET category = 'Car Accessories', subcategory = 'Vehicle Electronics', updated_at = now()
-WHERE unit = 'STORE' AND source_external_id IN ('V20ctMnoiGAwfCkwEBfP', 'jlZ01yIWwRU8oUzFm4wu', 'gmjRDjdBaN6i5EN5aw5p', 'SXSOhd5yH58cLgBrtWf6');
+WHERE unit = 'STORE'
+  AND source_external_id IN ('V20ctMnoiGAwfCkwEBfP', 'jlZ01yIWwRU8oUzFm4wu', 'gmjRDjdBaN6i5EN5aw5p', 'SXSOhd5yH58cLgBrtWf6')
+  AND subcategory IS DISTINCT FROM 'Vehicle Electronics';
+
 UPDATE public.inventory SET department = 'AUTO_ACCESSORIES', category = 'Vehicle Parts', subcategory = 'Wheel Hardware', updated_at = now()
-WHERE unit = 'STORE' AND source_external_id IN ('U2Yof9UVNtNVJjcsPLNw', 'EWO52i1SpxTMEEm8yWUo');
+WHERE unit = 'STORE'
+  AND source_external_id IN ('U2Yof9UVNtNVJjcsPLNw', 'EWO52i1SpxTMEEm8yWUo')
+  AND department = 'AUTO_ACCESSORIES'
+  AND subcategory IS DISTINCT FROM 'Wheel Hardware';
+
 UPDATE public.inventory SET department = NULL, category = 'Other', subcategory = 'Classification review',
   needs_review = true,
   review_notes = concat_ws('; ', NULLIF(review_notes, ''), 'Universal first-aid kit; intended business department is unclear and requires administrator review.'),
   updated_at = now()
-WHERE unit = 'STORE' AND source_external_id = 'pIrnWcHb6v7Thtkl9iS2';
+WHERE unit = 'STORE'
+  AND source_external_id = 'pIrnWcHb6v7Thtkl9iS2'
+  AND department IS DISTINCT FROM 'STORE'
+  AND category = 'Vehicle Safety';
 
 -- Keep unsourced/unknown Store rows review-only instead of guessing their department.
 UPDATE public.inventory
@@ -209,12 +269,17 @@ SET department = NULL,
     needs_review = true,
     review_notes = concat_ws('; ', NULLIF(review_notes, ''), 'Department classification requires administrator review.'),
     updated_at = now()
-WHERE unit = 'STORE' AND department IS NULL AND COALESCE(needs_review, false) = false;
+WHERE unit = 'STORE'
+  AND department IS NULL
+  AND COALESCE(needs_review, false) = false;
 
 -- This omitted legacy row is independently confirmed as Store stock in the earlier inventory import.
 UPDATE public.inventory SET
   department = 'STORE', category = 'Beverages', subcategory = 'Beer, Spirits & Cocktails', updated_at = now()
-WHERE unit = 'STORE' AND lower(btrim(name)) = 'black & white 750ml' AND source_external_id IS NULL;
+WHERE unit = 'STORE'
+  AND lower(btrim(name)) = 'black & white 750ml'
+  AND source_external_id IS NULL
+  AND department IS NULL;
 
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS department text;
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_department_check;
@@ -228,21 +293,6 @@ ALTER TABLE public.user_held_bills ADD CONSTRAINT user_held_bills_department_che
     AND ((type = 'STORE' AND department IN ('STORE', 'AUTO_ACCESSORIES')) OR type = department)));
 
 -- Department reassignment is restricted to active administrators.
-CREATE OR REPLACE FUNCTION public.protect_inventory_department_changes()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
-BEGIN
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.department IS NOT NULL AND NEW.department <> NEW.unit AND NOT public.is_admin() THEN
-      RAISE EXCEPTION 'Only an administrator can assign a product to another department.' USING ERRCODE = '42501';
-    END IF;
-    RETURN NEW;
-  END IF;
-  IF NEW.department IS DISTINCT FROM OLD.department AND NOT public.is_admin() THEN
-    RAISE EXCEPTION 'Only an administrator can change a product department.' USING ERRCODE = '42501';
-  END IF;
-  RETURN NEW;
-END;
-$$;
 DROP TRIGGER IF EXISTS trg_protect_inventory_department_changes ON public.inventory;
 CREATE TRIGGER trg_protect_inventory_department_changes
   BEFORE INSERT OR UPDATE OF department ON public.inventory
@@ -253,25 +303,44 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth
 DECLARE
   item jsonb;
   product_id text;
+  item_department text;
   product_unit text;
   product_department text;
 BEGIN
   IF NEW.type NOT IN ('LOUNGE', 'STORE') THEN RETURN NEW; END IF;
   IF NEW.department IS NULL THEN
-    IF TG_OP = 'INSERT' THEN
-      RAISE EXCEPTION 'New Lounge and Store orders must identify their product department.' USING ERRCODE = '42501';
-    ELSIF NEW.items IS DISTINCT FROM OLD.items OR NEW.type IS DISTINCT FROM OLD.type THEN
-      RAISE EXCEPTION 'New Lounge and Store orders must identify their product department.' USING ERRCODE = '42501';
+    IF TG_OP = 'INSERT'
+       OR NEW.items IS DISTINCT FROM OLD.items
+       OR NEW.type IS DISTINCT FROM OLD.type
+    THEN
+      RAISE EXCEPTION 'New Lounge and Store orders must identify the product department.'
+        USING ERRCODE = '22023';
     END IF;
     RETURN NEW;
   END IF;
+  IF jsonb_typeof(COALESCE(NEW.items, '[]'::jsonb)) <> 'array' THEN
+    RAISE EXCEPTION 'Order items must be a JSON array.'
+      USING ERRCODE = '22023';
+  END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(COALESCE(NEW.items, '[]'::jsonb)) AS value LOOP
-    product_id := NULLIF(item ->> 'productId', '');
+    IF TG_OP = 'INSERT' OR NEW.items IS DISTINCT FROM OLD.items THEN
+      item_department := NULLIF(btrim(COALESCE(item ->> 'department', '')), '');
+      IF item_department IS NULL THEN
+        RAISE EXCEPTION 'New Lounge and Store orders must identify the product department for every item.'
+          USING ERRCODE = '22023';
+      END IF;
+      IF item_department IS DISTINCT FROM NEW.department THEN
+        RAISE EXCEPTION 'Order item department does not match the selected product department.'
+          USING ERRCODE = '22023';
+      END IF;
+    END IF;
+    product_id := NULLIF(btrim(COALESCE(item ->> 'productId', '')), '');
     IF product_id IS NULL THEN CONTINUE; END IF;
     SELECT unit, department INTO product_unit, product_department
       FROM public.inventory WHERE id = product_id;
     IF NOT FOUND OR product_unit <> NEW.type OR product_department IS DISTINCT FROM NEW.department THEN
-      RAISE EXCEPTION 'Order item does not belong to the selected product department.' USING ERRCODE = '42501';
+      RAISE EXCEPTION 'Order item does not belong to the selected product department.'
+        USING ERRCODE = '22023';
     END IF;
   END LOOP;
   RETURN NEW;
@@ -285,3 +354,5 @@ DROP TRIGGER IF EXISTS trg_validate_held_bill_product_department ON public.user_
 CREATE TRIGGER trg_validate_held_bill_product_department
   BEFORE INSERT OR UPDATE OF items, department, type ON public.user_held_bills
   FOR EACH ROW EXECUTE FUNCTION public.validate_order_product_department();
+
+COMMIT;

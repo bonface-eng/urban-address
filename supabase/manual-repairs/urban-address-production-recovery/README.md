@@ -25,7 +25,7 @@
 1. Run `01_staff_data_recovery.sql` and retain the result as the recovery baseline.
 2. Run `03`–`07` to inspect actual schema, policies, triggers, payment state, and Realtime publication membership.
 3. On a separate project only, apply `02_staff_authorization_repair.sql` after verifying the immutable primary profile, then run `08` with authenticated API checks.
-4. Use `09_rollback_instructions.sql` only to revert migration 27 while retaining migration 26. To undo the vehicle change, use the rollback section in `supabase/manual-repairs/20261209_staff_pos_checkout_authorization_repair_v2.sql`.
+4. Use `09_rollback_instructions.sql` only to revert migration 27 while retaining migration 26. To undo the vehicle change, use the rollback section in `supabase/_archive/manual-repairs/20261209_staff_pos_checkout_authorization_repair_v2.sql`.
 
 ## Remaining production work
 

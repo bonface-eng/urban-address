@@ -1,10 +1,34 @@
 -- Import Lounge Inventory
 -- Source audit ref: UAX-AUD-929831
 -- Rows: 290
+-- Idempotent & non-destructive: skips items already imported by INVENTORY-PDF:*, matches partial unique index (WHERE archived = false),
+-- and never overwrites existing prices, stock levels, categories, or admin edits.
+
+BEGIN;
+
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Carta Blanca 750ml', 'CARTA BLANCA 750ML', 'DRINKS', 'Rum', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN1', now(), now()),
 (gen_random_uuid()::text, '4th Street Red 750 ml', '4TH STREET RED 750 ML', 'DRINKS', 'Beverages', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN2', now(), now()),
 (gen_random_uuid()::text, 'Astral Tequila 700ML', 'ASTRAL TEQUILA 700ML', 'DRINKS', 'Tequila', '700 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN3', now(), now()),
@@ -55,21 +79,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Chicken Kienyeji 1/2', 'CHICKEN KIENYEJI 1/2', 'FOOD', 'Main Meals', '1/2 KG', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN48', now(), now()),
 (gen_random_uuid()::text, 'Chicken Kienyeji 1/4', 'CHICKEN KIENYEJI 1/4', 'FOOD', 'Main Meals', '1/4 KG', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN49', now(), now()),
 (gen_random_uuid()::text, 'Chicken Kienyeji 3/4', 'CHICKEN KIENYEJI 3/4', 'FOOD', 'Main Meals', '3/4 KG', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN50', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Chicken Kienyeji Full', 'CHICKEN KIENYEJI FULL', 'FOOD', 'Main Meals', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN51', now(), now()),
 (gen_random_uuid()::text, 'Chicken Wings 6pcs', 'CHICKEN WINGS 6PCS', 'FOOD', 'Fast Food / Bites', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN52', now(), now()),
 (gen_random_uuid()::text, 'Chips Masala', 'CHIPS MASALA', 'FOOD', 'Fast Food / Bites', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN53', now(), now()),
@@ -120,21 +181,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Hunters Choice 750 ml', 'HUNTERS CHOICE 750 ML', 'DRINKS', 'Beers & Ciders', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN98', now(), now()),
 (gen_random_uuid()::text, 'Heineken Bottle', 'HEINEKEN BOTTLE', 'DRINKS', 'Beers & Ciders', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN99', now(), now()),
 (gen_random_uuid()::text, 'Heineken Can', 'HEINEKEN CAN', 'DRINKS', 'Beers & Ciders', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN100', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Hennessy Vs 1ltr', 'HENNESSEY VS 1LTR', 'DRINKS', 'Cognac & Brandy', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, 'Fixed typos from ''HENNESSEY VS 1LTR'' to ''HENNESSY VS 1LTR''', 'UAX-AUD-929831#SN101', now(), now()),
 (gen_random_uuid()::text, 'Hennessy Vs 700ML', 'HENNESSEY VS 700ML', 'DRINKS', 'Cognac & Brandy', '700 ML', NULL, NULL, 'LOUNGE', True, true, false, False, 'Fixed typos from ''HENNESSEY VS 700ML'' to ''HENNESSY VS 700ML''', 'UAX-AUD-929831#SN102', now(), now()),
 (gen_random_uuid()::text, 'Hennessy 1 Litre', 'HENNESSY 1 LITRE', 'DRINKS', 'Cognac & Brandy', '1 L', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN103', now(), now()),
@@ -185,21 +283,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Kachumbari', 'KACHUMBARI', 'FOOD', 'Main Meals', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN148', now(), now()),
 (gen_random_uuid()::text, 'Keringet 1 Litre', 'KERINGET 1 LITRE', 'DRINKS', 'Soft Drinks & Water', '1 L', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN149', now(), now()),
 (gen_random_uuid()::text, 'Keringet Sparkling 1 Litre', 'KERINGET SPARKLING 1 LITRE', 'DRINKS', 'Soft Drinks & Water', '1 L', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN150', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Kienyeji Plain', 'KIENYEJI PLAIN', 'FOOD', 'Main Meals', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN151', now(), now()),
 (gen_random_uuid()::text, 'Kienyeji Special', 'KIENYEJI SPECIAL', 'FOOD', 'Main Meals', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN152', now(), now()),
 (gen_random_uuid()::text, 'Kizomba 1/2 Mutton', 'KIZOMBA 1/2 MUTTON', 'FOOD', 'Main Meals', '1/2 KG', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN153', now(), now()),
@@ -250,21 +385,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Robertson Red 750 ml', 'ROBERTSON RED 750 ML', 'DRINKS', 'Wine', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN198', now(), now()),
 (gen_random_uuid()::text, 'Robertson White 750 ml', 'ROBERTSON WHITE 750 ML', 'DRINKS', 'Wine', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN199', now(), now()),
 (gen_random_uuid()::text, 'Rosso Nobile Red 750 ml', 'ROSSO NOBILE RED 750 ML', 'DRINKS', 'Beverages', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN200', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Rosso Nobile White 750 ml', 'ROSSO NOBILE WHITE 750 ML', 'DRINKS', 'Beverages', '750 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN201', now(), now()),
 (gen_random_uuid()::text, 'Rothmans 1s', 'ROTHMANS 1S', 'TOBACCO', 'Tobacco & Vapes', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN202', now(), now()),
 (gen_random_uuid()::text, 'Rothmans Cigaretes', 'ROTHMANS CIGARETES', 'TOBACCO', 'Tobacco & Vapes', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN203', now(), now()),
@@ -315,21 +487,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Tusker Cider', 'TUSKER CIDER', 'DRINKS', 'Beers & Ciders', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN251', now(), now()),
 (gen_random_uuid()::text, 'Tusker Cider Can 500ml', 'TUSKER CIDER CAN 500ML', 'DRINKS', 'Beers & Ciders', '500 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN252', now(), now()),
 (gen_random_uuid()::text, 'Tusker Lager', 'TUSKER LAGER', 'DRINKS', 'Beers & Ciders', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN253', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Tusker Lager Can 500ml', 'TUSKER LAGER CAN 500ML', 'DRINKS', 'Beers & Ciders', '500 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN254', now(), now()),
 (gen_random_uuid()::text, 'Tusker Lite Beer', 'TUSKER LITE BEER', 'DRINKS', 'Beers & Ciders', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN255', now(), now()),
 (gen_random_uuid()::text, 'Tusker Lite Can 500ml', 'TUSKER LITE CAN 500ML', 'DRINKS', 'Beers & Ciders', '500 ML', NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN256', now(), now()),
@@ -370,13 +579,33 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Vape Woosh', 'VAPE WOOSH', 'TOBACCO', 'Tobacco & Vapes', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN293', now(), now()),
 (gen_random_uuid()::text, 'Wine Glass', 'WINE GLASS', 'OTHER', 'Wine', 'GLASS', NULL, NULL, 'LOUNGE', False, true, false, True, 'POS charge / non-stock item; Non-stock / POS charge item (track_stock=false)', 'UAX-AUD-929831#SN294', now(), now()),
 (gen_random_uuid()::text, 'Woosh 1500 5.8', 'WOOSH 1500 5.8', 'TOBACCO', 'Tobacco & Vapes', NULL, NULL, NULL, 'LOUNGE', True, true, false, False, '', 'UAX-AUD-929831#SN295', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
+
+COMMIT;

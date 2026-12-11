@@ -1,6 +1,21 @@
 -- READ ONLY: review historical Car Wash commission gaps before any backfill.
--- This file intentionally contains SELECT statements only. Do not infer old
--- service rates from today's catalog when historical policy evidence is absent.
+-- This script performs read-only checks only. Do not infer old service rates
+-- from today's catalog when historical policy evidence is absent.
+
+-- Preflight guard: fail immediately with a clear instruction if migration 20261210000028
+-- has not been applied yet (avoids cryptic ERROR 42703: column "commission_verified").
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'carwash_jobs'
+      AND column_name = 'commission_verified'
+  ) THEN
+    RAISE EXCEPTION 'Missing public.carwash_jobs.commission_verified. Run supabase/migrations/20261210000028_restore_paid_carwash_commissions.sql (and 20261211000031_reconcile_inventory_dedup_and_guards.sql) before running this read-only audit.';
+  END IF;
+END $$;
 
 -- 1. Paid transactions with no linked job, duplicate jobs, or no attendant.
 WITH jobs_by_order AS (
@@ -25,7 +40,7 @@ SELECT o.id AS order_id, o.timestamp_ms, o.total, o.attendant_id, o.attendant_na
        END AS review_reason
 FROM public.orders o
 LEFT JOIN jobs_by_order j ON j.order_id = o.id
-LEFT JOIN public.profiles p ON p.uid = o.attendant_id
+LEFT JOIN public.profiles p ON (p.uid = o.attendant_id OR p.id::text = o.attendant_id)
 WHERE upper(COALESCE(o.type, '')) = 'CARWASH'
   AND (upper(COALESCE(o.status, '')) = 'PAID'
        OR upper(COALESCE(o.payment_status, '')) = 'PAID')
