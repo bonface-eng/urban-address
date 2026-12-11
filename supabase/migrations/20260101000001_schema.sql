@@ -422,7 +422,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_payment_ref ON public.orders(payment_ref) 
 -- 15. public.order_items (Normalized line items from orders.items[])
 CREATE TABLE IF NOT EXISTS public.order_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  order_id text NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  order_id text NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
   item_index integer NOT NULL DEFAULT 0,
   product_id text,
   name text NOT NULL,

@@ -31,6 +31,7 @@ const TOP_LEVEL_TABLE_MAP: Record<string, { table: string; pkColumn?: string; is
   reconciliations: { table: 'reconciliations' },
   orders: { table: 'orders', hasRawData: true },
   order_items: { table: 'order_items' },
+  carwash_commissions: { table: 'carwash_commission_ledger' },
   carwash_jobs: { table: 'carwash_jobs' },
   vehicles: { table: 'vehicles' },
   petty_cash: { table: 'petty_cash' },
@@ -361,7 +362,8 @@ export function rowToDocument<T = Record<string, any>>(
         col.endsWith('_at') ||
         [
           'price', 'cost_price', 'stock_level', 'min_stock', 'total', 'discount',
-          'tip', 'tax', 'commission', 'commission_reversed_amount', 'commission_night_shift', 'base_salary',
+          'tip', 'tax', 'commission', 'commission_reversed_amount', 'base_amount',
+          'commission_amount', 'rate', 'commission_night_shift', 'base_salary',
           'total_spent', 'opening_cash', 'closing_cash', 'expected_cash',
           'actual_cash', 'variance', 'amount', 'payment_amount', 'cash_tendered',
           'change_due', 'before_stock', 'after_stock', 'delta', 'order_total',
@@ -422,6 +424,12 @@ const KNOWN_TABLE_COLUMNS: Record<string, Set<string>> = {
     'kitchen_updated_at', 'served_at', 'items', 'plate_number', 'vehicle_make',
     'vehicle_model', 'vehicle_color', 'table_number', 'attendant_id', 'attendant_name',
     'carpet_dimensions', 'raw_data',
+  ]),
+  carwash_commission_ledger: new Set([
+    'id', 'ticket_id', 'line_item_id', 'line_index', 'product_id', 'service_name',
+    'attendant_id', 'attendant_name', 'base_amount', 'rate', 'commission_amount',
+    'entry_type', 'event_key', 'status', 'calculation_version', 'currency',
+    'created_at', 'created_by',
   ]),
   vehicles: new Set([
     'id', 'firebase_id', 'plate_number', 'make', 'model', 'color', 'last_seen',

@@ -73,6 +73,8 @@ import { useProfile } from '@/hooks/use-profile';
 import { useTerminal } from '@/hooks/use-terminal';
 import { toast } from '@/hooks/use-toast';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
+import { CarwashCommissionEntry } from '@/lib/types';
+import { sumMoney } from '@/lib/money';
 
 type DatePreset = 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'ALL_TIME' | 'CUSTOM';
 
@@ -125,6 +127,7 @@ export default function SalesHistoryPage() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+  const [filterAttendantId, setFilterAttendantId] = useState('ALL');
 
   useEffect(() => {
     setMounted(true);
@@ -147,6 +150,33 @@ export default function SalesHistoryPage() {
   }, [firestore]);
 
   const { data: orders, loading } = useCollection<Order>(ordersQuery);
+
+  const commissionsQuery = useMemoSupabase(() => {
+    if (!firestore || (filterUnit !== 'CARWASH' && filterUnit !== 'ALL')) return null;
+    return query(collection(firestore, 'carwash_commissions'), orderBy('createdAt', 'desc'));
+  }, [firestore, filterUnit]);
+  const { data: commissionEntries, loading: commissionsLoading, error: commissionsError } =
+    useCollection<CarwashCommissionEntry>(commissionsQuery);
+
+  const commissionEntriesByTicket = useMemo(() => {
+    const grouped = new Map<string, CarwashCommissionEntry[]>();
+    for (const entry of commissionEntries || []) {
+      const current = grouped.get(entry.ticketId) || [];
+      current.push(entry);
+      grouped.set(entry.ticketId, current);
+    }
+    return grouped;
+  }, [commissionEntries]);
+
+  const attendantsWithCommissions = useMemo(() => {
+    const attendants = new Map<string, string>();
+    for (const entry of commissionEntries || []) {
+      if (entry.attendantId && entry.attendantId !== 'Unassigned') {
+        attendants.set(entry.attendantId, entry.attendantName || entry.attendantId);
+      }
+    }
+    return [...attendants.entries()].map(([id, name]) => ({ id, name }));
+  }, [commissionEntries]);
 
   const filteredOrders = useMemo(() => {
     if (!orders) return [];
@@ -179,6 +209,9 @@ export default function SalesHistoryPage() {
 
       const matchesUnit = filterUnit === 'ALL' || o.type === filterUnit;
       if (!matchesUnit) return false;
+      if (filterAttendantId !== 'ALL' && !commissionEntriesByTicket.get(o.id || '')?.some(
+        entry => entry.attendantId === filterAttendantId && entry.status === 'POSTED'
+      )) return false;
       if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && o.department !== filterDepartment) return false;
 
       const matchesSearch = !searchTerm || 
@@ -214,7 +247,7 @@ export default function SalesHistoryPage() {
 
       return true;
     });
-  }, [orders, searchTerm, filterUnit, filterDepartment, datePreset, dateFrom, dateTo, isSuperAdmin, role, profile, activeTab, isAdmin, startOfToday, startOfMonth, dayOfWeek]);
+  }, [orders, searchTerm, filterUnit, filterDepartment, filterAttendantId, commissionEntriesByTicket, datePreset, dateFrom, dateTo, isSuperAdmin, role, profile, activeTab, isAdmin, startOfToday, startOfMonth, dayOfWeek]);
 
   const selectableFilteredOrders = filteredOrders.filter(order => order.status === 'PENDING' && Boolean(order.id));
   const allFilteredSelected = selectableFilteredOrders.length > 0 && selectableFilteredOrders.every(order => selectedOrderIds.includes(order.id!));
@@ -251,6 +284,9 @@ export default function SalesHistoryPage() {
       }
 
       if (filterUnit !== 'ALL' && order.type !== filterUnit) return false;
+      if (filterAttendantId !== 'ALL' && !commissionEntriesByTicket.get(order.id || '')?.some(
+        entry => entry.attendantId === filterAttendantId && entry.status === 'POSTED'
+      )) return false;
       if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && order.department !== filterDepartment) return false;
 
       const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -287,7 +323,7 @@ export default function SalesHistoryPage() {
 
       return true;
     });
-  }, [orders, isSuperAdmin, role, profile, isAdmin, filterUnit, filterDepartment, searchTerm, datePreset, dateFrom, dateTo, startOfToday, startOfMonth, dayOfWeek]);
+  }, [orders, isSuperAdmin, role, profile, isAdmin, filterUnit, filterDepartment, filterAttendantId, commissionEntriesByTicket, searchTerm, datePreset, dateFrom, dateTo, startOfToday, startOfMonth, dayOfWeek]);
 
   const stats = useMemo(() => {
     const paid = metricOrders.filter(order => order.status === 'PAID');
@@ -297,30 +333,43 @@ export default function SalesHistoryPage() {
       paidCount: paid.length,
       pendingVolume: pending.reduce((sum, order) => sum + (Number(order.total) || 0), 0),
       pendingCount: pending.length,
+      commissionTotal: sumMoney(metricOrders
+        .filter(order => order.type === 'CARWASH')
+        .flatMap(order => (commissionEntriesByTicket.get(order.id || '') || [])
+          .filter(entry => entry.status === 'POSTED')
+          .map(entry => entry.commissionAmount))),
     };
-  }, [metricOrders]);
+  }, [metricOrders, commissionEntriesByTicket]);
+
+  const commissionTotalsByAttendant = useMemo(() => {
+    return attendantsWithCommissions.map(attendant => ({
+      ...attendant,
+      total: sumMoney(metricOrders
+        .filter(order => order.type === 'CARWASH')
+        .flatMap(order => (commissionEntriesByTicket.get(order.id || '') || [])
+          .filter(entry => entry.status === 'POSTED' && entry.attendantId === attendant.id)
+          .map(entry => entry.commissionAmount))),
+    })).filter(attendant => attendant.total !== 0);
+  }, [attendantsWithCommissions, metricOrders, commissionEntriesByTicket]);
 
   const handleClearOrder = async (order: Order) => {
     if (!firestore || !profile || !isAdmin) return;
-    if (!confirm(`Permanently delete held bill UAX-${order.id?.slice(-8).toUpperCase()}?`)) return;
+    if (!confirm(`Cancel held bill UAX-${order.id?.slice(-8).toUpperCase()}? The transaction record will be preserved.`)) return;
 
     setIsProcessing(true);
     try {
       const batch = writeBatch(firestore);
-      batch.delete(doc(firestore, 'orders', order.id!));
-      if (order.cashierId) {
-        batch.delete(doc(firestore, 'users', order.cashierId, 'held_bills', order.id!));
-      }
+      batch.update(doc(firestore, 'orders', order.id!), { status: 'CANCELLED', cancelledAt: Date.now() });
       const auditRef = doc(collection(firestore, 'audit_logs'));
       batch.set(auditRef, {
-        action: 'ADMIN_CLEAR_BILL',
+        action: 'ADMIN_CANCEL_BILL',
         userId: profile.uid,
-        details: `Admin purged held bill ${order.id} from station backlog.`,
+        details: `Admin cancelled held bill ${order.id}; the order record was preserved.`,
         timestamp: Date.now(),
         severity: 'WARNING'
       });
       await batch.commit();
-      toast({ title: "Bill Cleared" });
+      toast({ title: "Bill Cancelled" });
     } catch (err) {
       toast({ variant: "destructive", title: "Action Failed" });
     } finally {
@@ -332,38 +381,34 @@ export default function SalesHistoryPage() {
     if (!firestore || !profile || !isAdmin || selectedOrderIds.length === 0) return;
     const selectedOrders = selectableFilteredOrders.filter(order => selectedOrderIds.includes(order.id!));
     if (selectedOrders.length === 0) return;
-    if (!confirm(`Permanently purge ${selectedOrders.length} selected pending records? Paid sales and transaction history will not be touched.`)) return;
+    if (!confirm(`Cancel ${selectedOrders.length} selected pending records? Their order history will be preserved.`)) return;
 
     setIsProcessing(true);
-    let purgedCount = 0;
+    let cancelledCount = 0;
     try {
-      // Firestore allows at most 500 writes per batch. Two deletes plus one
-      // audit record per chunk keeps each batch safely below that limit.
+      // Preserve all order rows; each chunk records a cancellation state change.
       for (let offset = 0; offset < selectedOrders.length; offset += 200) {
         const chunk = selectedOrders.slice(offset, offset + 200);
         const batch = writeBatch(firestore);
         chunk.forEach(order => {
-          batch.delete(doc(firestore, 'orders', order.id!));
-          if (order.cashierId) {
-            batch.delete(doc(firestore, 'users', order.cashierId, 'held_bills', order.id!));
-          }
+          batch.update(doc(firestore, 'orders', order.id!), { status: 'CANCELLED', cancelledAt: Date.now() });
         });
         const auditRef = doc(collection(firestore, 'audit_logs'));
         batch.set(auditRef, {
-          action: 'ADMIN_BULK_PURGE_BACKLOG',
+          action: 'ADMIN_BULK_CANCEL_BACKLOG',
           userId: profile.uid,
-          details: `Admin purged ${chunk.length} selected pending backlog records: ${chunk.map(order => order.id).join(', ')}.`,
+          details: `Admin cancelled ${chunk.length} selected pending backlog records without deleting them: ${chunk.map(order => order.id).join(', ')}.`,
           timestamp: Date.now(),
           severity: 'CRITICAL'
         });
         await batch.commit();
-        purgedCount += chunk.length;
+        cancelledCount += chunk.length;
       }
       setSelectedOrderIds([]);
       setCurrentPage(1);
-      toast({ title: "Selected records purged", description: `${purgedCount} pending records removed.` });
+      toast({ title: "Selected records cancelled", description: `${cancelledCount} records preserved as cancelled.` });
     } catch (err) {
-      toast({ variant: "destructive", title: "Purge incomplete", description: `${purgedCount} records were purged before an error. Refresh and review the remaining backlog.` });
+      toast({ variant: "destructive", title: "Cancellation incomplete", description: `${cancelledCount} records were cancelled before an error. Refresh and review the remaining backlog.` });
     } finally {
       setIsProcessing(false);
     }
@@ -380,19 +425,20 @@ export default function SalesHistoryPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ua-metric-strip">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 ua-metric-strip">
         <KPIBox title="SALES VOLUME" value={`KES ${stats.volume.toLocaleString()}`} sub={`${stats.paidCount} PAID ORDERS`} icon={TrendingUp} />
         <KPIBox title="PENDING BACKLOG" value={`KES ${stats.pendingVolume.toLocaleString()}`} sub={`${stats.pendingCount} BILLS HELD`} icon={Clock} color="text-primary" />
+        <KPIBox title="CARWASH COMMISSION" value={`KES ${stats.commissionTotal.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} sub={commissionsLoading ? 'LOADING LEDGER' : 'NET POSTED COMMISSION'} icon={Percent} color="text-green-700" />
         <KPIBox title="NODE STATUS" value="ONLINE" sub="STATION SYNC ACTIVE" icon={ShieldCheck} color="text-green-600" />
         <KPIBox title="TERMINAL ID" value={clientIp ? clientIp.slice(0, 12) : '0.0.0.0'} sub="NETWORK FOOTPRINT" icon={Terminal} />
       </div>
 
       <div className="flex flex-col lg:flex-row items-center justify-between gap-4">
          <div className="flex gap-2 p-1.5 bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-x-auto no-scrollbar w-full lg:w-auto">
-            <UnitPill label="ALL" active={filterUnit === 'ALL'} onClick={() => { setFilterUnit('ALL'); setCurrentPage(1); }} icon={LayoutGrid} />
-            <UnitPill label="LOUNGE" active={filterUnit === 'LOUNGE'} onClick={() => { setFilterUnit('LOUNGE'); setCurrentPage(1); }} icon={Coffee} />
-            <UnitPill label="STORE" active={filterUnit === 'STORE'} onClick={() => { setFilterUnit('STORE'); setCurrentPage(1); }} icon={ShoppingBag} />
-            <UnitPill label="CARWASH" active={filterUnit === 'CARWASH'} onClick={() => { setFilterUnit('CARWASH'); setCurrentPage(1); }} icon={Car} />
+            <UnitPill label="ALL" active={filterUnit === 'ALL'} onClick={() => { setFilterUnit('ALL'); setFilterAttendantId('ALL'); setCurrentPage(1); }} icon={LayoutGrid} />
+            <UnitPill label="LOUNGE" active={filterUnit === 'LOUNGE'} onClick={() => { setFilterUnit('LOUNGE'); setFilterAttendantId('ALL'); setCurrentPage(1); }} icon={Coffee} />
+            <UnitPill label="STORE" active={filterUnit === 'STORE'} onClick={() => { setFilterUnit('STORE'); setFilterAttendantId('ALL'); setCurrentPage(1); }} icon={ShoppingBag} />
+            <UnitPill label="CARWASH" active={filterUnit === 'CARWASH'} onClick={() => { setFilterUnit('CARWASH'); setFilterAttendantId('ALL'); setCurrentPage(1); }} icon={Car} />
          </div>
          {filterUnit === 'STORE' && <div className="flex gap-2" role="group" aria-label="Store sales department">
            {(['ALL', 'STORE', 'AUTO_ACCESSORIES'] as const).map(department => <UnitPill key={department} label={department === 'ALL' ? 'ALL DEPARTMENTS' : department === 'STORE' ? 'STORE' : 'AUTO ACCESSORIES'} active={filterDepartment === department} onClick={() => { setFilterDepartment(department); setCurrentPage(1); }} icon={ShoppingBag} />)}
@@ -416,6 +462,33 @@ export default function SalesHistoryPage() {
             </div>
          </div>
       </div>
+
+      {filterUnit === 'CARWASH' && (
+        <div className="grid gap-3 rounded-2xl border border-zinc-100 bg-white p-4 shadow-sm sm:grid-cols-[minmax(220px,1fr)_2fr] sm:items-center">
+          <div className="space-y-2">
+            <Label htmlFor="sales-attendant-filter" className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Attendant</Label>
+            <Select value={filterAttendantId} onValueChange={value => { setFilterAttendantId(value); setCurrentPage(1); }}>
+              <SelectTrigger id="sales-attendant-filter" className="h-10 rounded-xl bg-zinc-50 text-xs"><SelectValue placeholder="All attendants" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All attendants</SelectItem>
+                {attendantsWithCommissions.map(attendant => <SelectItem key={attendant.id} value={attendant.id}>{attendant.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {commissionTotalsByAttendant.map(attendant => (
+              <div key={attendant.id} className="rounded-xl bg-zinc-50 px-3 py-2">
+                <p className="text-[9px] font-bold uppercase text-zinc-400">{attendant.name}</p>
+                <p className="text-xs font-black text-zinc-900">KES {attendant.total.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              </div>
+            ))}
+            {!commissionsLoading && commissionTotalsByAttendant.length === 0 && !commissionsError && (
+              <p className="self-center text-xs text-zinc-500">No posted commissions in this date range.</p>
+            )}
+            {commissionsError && <p role="status" className="self-center text-xs text-amber-700">Commission records are unavailable.</p>}
+          </div>
+        </div>
+      )}
 
       <Card className="border-none shadow-mobile rounded-[2.5rem] overflow-hidden bg-white border border-zinc-100">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-8 border-b border-zinc-50">
@@ -442,7 +515,7 @@ export default function SalesHistoryPage() {
                     disabled={isProcessing || selectedOrderIds.length === 0}
                     className="h-10 px-4 bg-red-600 hover:bg-red-700 text-white font-black uppercase text-[9px] tracking-widest rounded-xl gap-2 transition-all active:scale-95"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Purge selected
+                    <XCircle className="w-3.5 h-3.5" /> Cancel selected
                   </Button>
                 </div>
               )}
@@ -488,6 +561,13 @@ export default function SalesHistoryPage() {
                     <div>
                       <p className="text-xs font-black uppercase text-zinc-900">UAX-{order.id?.slice(-8).toUpperCase()}</p>
                       <p className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1">By {order.cashierName || 'Staff'} • {new Date(order.timestamp).toLocaleString()}</p>
+                      {order.type === 'CARWASH' && (
+                        <CommissionDetails
+                          entries={commissionEntriesByTicket.get(order.id || '') || []}
+                          loading={commissionsLoading}
+                          error={Boolean(commissionsError)}
+                        />
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="text-center"><Badge variant="outline" className="text-[7px] font-black uppercase border-zinc-100">{order.type}</Badge></TableCell>
@@ -506,7 +586,7 @@ export default function SalesHistoryPage() {
                            size="icon" 
                            className="h-9 w-9 rounded-xl text-zinc-200 hover:text-red-500 hover:bg-red-50 transition-all"
                          >
-                           <Trash2 className="w-4 h-4" />
+                           <XCircle className="w-4 h-4" />
                          </Button>
                        )}
                     </div>
@@ -536,6 +616,50 @@ export default function SalesHistoryPage() {
           <ReceiptPreview data={selectedOrder} onClose={() => setIsPreviewOpen(false)} className="w-full" />
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function CommissionDetails({
+  entries,
+  loading,
+  error,
+}: {
+  entries: CarwashCommissionEntry[];
+  loading: boolean;
+  error: boolean;
+}) {
+  if (error) return <p className="mt-2 text-[9px] font-semibold text-amber-700">Commission ledger unavailable</p>;
+  if (loading && entries.length === 0) return <p className="mt-2 text-[9px] text-zinc-400">Loading service commissions…</p>;
+  if (entries.length === 0) return <p className="mt-2 text-[9px] text-zinc-400">No verified service commission</p>;
+
+  const lines = new Map<string, CarwashCommissionEntry[]>();
+  for (const entry of entries) {
+    const current = lines.get(entry.lineItemId) || [];
+    current.push(entry);
+    lines.set(entry.lineItemId, current);
+  }
+
+  const ticketTotal = sumMoney(entries.filter(entry => entry.status === 'POSTED').map(entry => entry.commissionAmount));
+  return (
+    <div className="mt-2 space-y-1.5 border-l-2 border-green-200 pl-2">
+      {[...lines.values()].map((lineEntries, index) => {
+        const earned = lineEntries.find(entry => entry.entryType === 'EARNED');
+        const net = sumMoney(lineEntries.filter(entry => entry.status === 'POSTED').map(entry => entry.commissionAmount));
+        const needsReview = lineEntries.some(entry => entry.status === 'PENDING_REVIEW');
+        const hasReversal = lineEntries.some(entry => entry.entryType === 'REVERSAL' && entry.status === 'POSTED');
+        const status = needsReview ? 'REVIEW REQUIRED' : hasReversal && net === 0 ? 'REVERSED' : hasReversal ? 'ADJUSTED' : 'EARNED';
+        return (
+          <p key={earned?.lineItemId || lineEntries[0].id || index} className="text-[9px] leading-snug text-zinc-600">
+            <span className="font-bold">{earned?.attendantName || lineEntries[0].attendantName}</span>
+            <span> · {earned?.serviceName || lineEntries[0].serviceName}</span>
+            {earned?.rate !== null && earned?.rate !== undefined && <span> · {earned.rate}%</span>}
+            <span> · KES {net.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className={cn('ml-1 font-bold', status === 'REVIEW REQUIRED' ? 'text-amber-700' : status === 'REVERSED' ? 'text-red-600' : 'text-green-700')}>({status})</span>
+          </p>
+        );
+      })}
+      <p className="text-[9px] font-black uppercase text-zinc-800">Ticket commission · KES {ticketTotal.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
     </div>
   );
 }
