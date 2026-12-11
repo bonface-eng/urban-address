@@ -1,10 +1,34 @@
 -- Import Store Inventory
 -- Source audit ref: UAX-AUD-957188
 -- Rows: 150
+-- Idempotent & non-destructive: skips items already imported by INVENTORY-PDF:*, matches partial unique index (WHERE archived = false),
+-- and never overwrites existing prices, stock levels, categories, or admin edits.
+
+BEGIN;
+
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Gladiator Dashboard Polish 45', 'GLADIATOR DASHBOARD POLISH 45...', 'CLEANING', 'Car Care & Cleaning', NULL, NULL, 28, 'STORE', True, true, false, True, 'Name truncated in source PDF (...); Fixed typos from ''GLADIATOR DASHBOARD POLISH 45...'' to ''GLADIATOR DASHBOARD POLISH 45''', 'UAX-AUD-957188#SN1', now(), now()),
 (gen_random_uuid()::text, 'Black & White 750ml', 'BLACK & WHITE 750ML', 'DRINKS', 'Cocktails / Drinks-in-Store', '750 ML', NULL, 5, 'STORE', True, true, false, True, 'Drinks/food kept in STORE unit as printed; Merged with S/N 14 (qty 2 + 3 = 5)', 'UAX-AUD-957188#SN2', now(), now()),
 (gen_random_uuid()::text, 'Oto Degreaser', 'OTO DEGREASER', 'CLEANING', 'Car Care & Cleaning', NULL, NULL, 3, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN3', now(), now()),
@@ -55,21 +79,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Dr. Marcus Ultimate Shampoo', 'DR MARCUS ULTIMATE SHAMPOO', 'CLEANING', 'Car Care & Cleaning', NULL, NULL, 1, 'STORE', True, true, false, True, 'Inferred category CLEANING', 'UAX-AUD-957188#SN50', now(), now()),
 (gen_random_uuid()::text, 'Earphone Ej 05', 'EARPHONE EJ 05', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 1, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN51', now(), now()),
 (gen_random_uuid()::text, 'Earphone Ej 06', 'EARPHONE EJ 06', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 1, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN52', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Earphone Ej 07', 'EARPHONE EJ 07', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 2, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN53', now(), now()),
 (gen_random_uuid()::text, 'Eco Fp Pro Fix Point', 'ECO FP PRO FIX POINT', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 4, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN54', now(), now()),
 (gen_random_uuid()::text, 'Engine Cleaner Shield 500ml', 'ENGINE CLEANER SHIELD 500ML', 'ACCESSORIES', 'Car Care & Cleaning', '500 ML', NULL, 1, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN55', now(), now()),
@@ -120,21 +181,58 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'License Plate Frame', 'LICENSE PLATE FRAME', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 13, 'STORE', True, true, false, True, 'Defaulted missing category to ACCESSORIES', 'UAX-AUD-957188#SN101', now(), now()),
 (gen_random_uuid()::text, 'Lock Nut Washer', 'LOCK NUT WASHER', 'CLEANING', 'Car Care & Cleaning', NULL, NULL, 3, 'STORE', True, true, false, True, 'Inferred category CLEANING', 'UAX-AUD-957188#SN102', now(), now()),
 (gen_random_uuid()::text, 'Lock Nuts Normal', 'LOCK NUTS NORMAL', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 15, 'STORE', True, true, false, True, 'Defaulted missing category to ACCESSORIES', 'UAX-AUD-957188#SN103', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
 
 INSERT INTO public.inventory (
-  id, name, original_name, category, subcategory, size, price, stock_level, unit, 
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
   track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
-) VALUES 
+)
+SELECT
+  v.id::text,
+  v.name::text,
+  v.original_name::text,
+  v.category::text,
+  v.subcategory::text,
+  v.size::text,
+  v.price::numeric(12,2),
+  v.stock_level::numeric(12,2),
+  v.unit::text,
+  v.track_stock::boolean,
+  v.is_active::boolean,
+  v.archived::boolean,
+  v.needs_review::boolean,
+  v.review_notes::text,
+  v.source_ref::text,
+  v.created_at::timestamptz,
+  v.updated_at::timestamptz
+FROM (VALUES
 (gen_random_uuid()::text, 'Long Island', 'LONG ISLAND', 'DRINKS', 'Cocktails / Drinks-in-Store', NULL, NULL, 15, 'STORE', True, true, false, True, 'Drinks/food kept in STORE unit as printed', 'UAX-AUD-957188#SN104', now(), now()),
 (gen_random_uuid()::text, 'Maxromeo', 'MAXROMEO', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 2, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN105', now(), now()),
 (gen_random_uuid()::text, 'Mazda Key Holder', 'MAZDA KEY HOLDER', 'ACCESSORIES', 'Accessories', NULL, NULL, 2, 'STORE', True, true, false, True, 'Inferred category ACCESSORIES', 'UAX-AUD-957188#SN106', now(), now()),
@@ -185,13 +283,33 @@ INSERT INTO public.inventory (
 (gen_random_uuid()::text, 'Winso Air Freshener', 'WINSO AIRFRESHENER', 'ACCESSORIES', 'Accessories', NULL, NULL, 18, 'STORE', True, true, false, False, 'Fixed typos from ''WINSO AIRFRESHENER'' to ''WINSO AIR FRESHENER''', 'UAX-AUD-957188#SN152', now(), now()),
 (gen_random_uuid()::text, 'Wireless Headset Ts 5', 'WIRELESS HEADSET TS 5', 'ACCESSORIES', 'Store Merchandise', NULL, NULL, 2, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN153', now(), now()),
 (gen_random_uuid()::text, 'Wireless Keyboard And Mouse Set', 'WIRELESS KEYBOARD AND MOUSE SET', 'ACCESSORIES', 'Accessories', NULL, NULL, 1, 'STORE', True, true, false, False, '', 'UAX-AUD-957188#SN154', now(), now())
-ON CONFLICT (unit, lower(name), coalesce(size, '')) DO UPDATE SET
-  original_name = EXCLUDED.original_name,
-  category = EXCLUDED.category,
-  subcategory = EXCLUDED.subcategory,
+) AS v(
+  id, name, original_name, category, subcategory, size, price, stock_level, unit,
+  track_stock, is_active, archived, needs_review, review_notes, source_ref, created_at, updated_at
+)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.inventory e
+  WHERE e.unit = v.unit::text
+    AND lower(e.name) = lower(v.name::text)
+    AND e.archived = false
+    AND e.source_ref LIKE 'INVENTORY-PDF:%'
+)
+ON CONFLICT (unit, lower(name), coalesce(size, '')) WHERE archived = false DO UPDATE SET
+  original_name = COALESCE(NULLIF(public.inventory.original_name, ''), EXCLUDED.original_name),
+  category = COALESCE(NULLIF(public.inventory.category, ''), EXCLUDED.category),
+  subcategory = COALESCE(NULLIF(public.inventory.subcategory, ''), EXCLUDED.subcategory),
   stock_level = COALESCE(public.inventory.stock_level, EXCLUDED.stock_level),
-  track_stock = EXCLUDED.track_stock,
-  needs_review = EXCLUDED.needs_review,
-  review_notes = EXCLUDED.review_notes,
-  source_ref = EXCLUDED.source_ref,
-  updated_at = now();
+  review_notes = COALESCE(NULLIF(public.inventory.review_notes, ''), NULLIF(EXCLUDED.review_notes, '')),
+  source_ref = COALESCE(NULLIF(public.inventory.source_ref, ''), EXCLUDED.source_ref),
+  updated_at = now()
+WHERE public.inventory.original_name IS NULL
+   OR public.inventory.original_name = ''
+   OR public.inventory.category IS NULL
+   OR public.inventory.category = ''
+   OR public.inventory.subcategory IS NULL
+   OR public.inventory.subcategory = ''
+   OR public.inventory.stock_level IS NULL
+   OR public.inventory.source_ref IS NULL
+   OR public.inventory.source_ref = '';
+
+COMMIT;
