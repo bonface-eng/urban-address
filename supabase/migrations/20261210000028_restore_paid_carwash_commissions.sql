@@ -41,8 +41,7 @@ DROP POLICY IF EXISTS carwash_commission_ledger_select ON public.carwash_commiss
 CREATE POLICY carwash_commission_ledger_select ON public.carwash_commission_ledger
   FOR SELECT USING (
     public.is_admin()
-    OR (public.is_staff() AND public.has_unit_access('CARWASH')
-        AND public.has_permission('carwash.commissions', 'view'))
+    OR (public.is_staff() AND public.has_unit_access('CARWASH'))
     OR public.owns_user(attendant_id)
   );
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.carwash_commission_ledger FROM anon, authenticated;
