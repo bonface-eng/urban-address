@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/shared/page-layout';
 
 import { useBusinessClock } from '@/hooks/use-business-clock';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { 
   BarChart3, 
   Download, 
@@ -42,6 +42,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useDb, useCollection, useMemoSupabase, useUser } from '@/lib/data';
 import { collection, query, where, orderBy, limit } from '@/lib/db';
+import { executeQuery } from '@/lib/db';
 import { Order } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
@@ -75,7 +76,7 @@ export default function BusinessReports() {
     );
   }, [firestore]);
 
-  const { data: allOrders, loading } = useCollection<Order>(ordersQuery);
+  const { data: allOrders, loading: ordersLoading } = useCollection<Order>(ordersQuery);
 
   const filteredOrders = useMemo(() => {
     if (!allOrders) return [];
@@ -117,19 +118,122 @@ export default function BusinessReports() {
     });
   }, [allOrders, datePreset, startDate, endDate, searchTerm, startOfToday]);
 
+  // Inventory state
+  const [inventory, setInventory] = useState<{
+    lounge: any[];
+    retail: any[];
+    carwash: any[];
+    loungeNeedsPrice: number;
+    retailNeedsPrice: number;
+    carwashNeedsPrice: number;
+    loungeNeedsStock: number;
+    retailNeedsStock: number;
+    carwashNeedsStock: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!firestore) return;
+    
+    const loungeQuery = query(collection(firestore, 'inventory'), where('unit', '==', 'LOUNGE'), where('archived', '==', false));
+    const retailQuery = query(collection(firestore, 'inventory'), where('unit', '==', 'STORE'), where('archived', '==', false));
+    const carwashQuery = query(collection(firestore, 'inventory'), where('unit', '==', 'CARWASH'), where('archived', '==', false));
+
+    executeQuery(loungeQuery).then(loungeSnap => {
+      executeQuery(retailQuery).then(retailSnap => {
+        executeQuery(carwashQuery).then(carwashSnap => {
+          const loungeItems = loungeSnap.docs.map(d => d.data());
+          const retailItems = retailSnap.docs.map(d => d.data());
+          const carwashItems = carwashSnap.docs.map(d => d.data());
+          
+          const loungeNeedsPrice = loungeItems.filter(i => i.price === null || i.price === undefined || i.price <= 0).length;
+          const retailNeedsPrice = retailItems.filter(i => i.price === null || i.price === undefined || i.price <= 0).length;
+          const carwashNeedsPrice = carwashItems.filter(i => i.price === null || i.price === undefined || i.price <= 0).length;
+          
+          const loungeNeedsStock = loungeItems.filter(i => (i.stockLevel === null || i.stockLevel === undefined || Number(i.stockLevel) <= 0)).length;
+          const retailNeedsStock = retailItems.filter(i => (i.stockLevel === null || i.stockLevel === undefined || Number(i.stockLevel) <= 0)).length;
+          const carwashNeedsStock = carwashItems.filter(i => (i.stockLevel === null || i.stockLevel === undefined || Number(i.stockLevel) <= 0)).length;
+          
+          setInventory({
+            lounge: loungeItems,
+            retail: retailItems,
+            carwash: carwashItems,
+            loungeNeedsPrice,
+            retailNeedsPrice,
+            carwashNeedsPrice,
+            loungeNeedsStock,
+            retailNeedsStock,
+            carwashNeedsStock,
+          });
+        });
+      });
+    });
+  }, [firestore]);
+
   const stats = useMemo(() => {
-    const periodPaid = filteredOrders;
-    const totalRevenue = sumMoney(periodPaid.map(o => Number(o.total) || 0));
-    const orderCount = periodPaid.length;
+    // Calculate inventory quantities and valuations from actual database records
+    // rather than order totals. This ensures stock values reflect real inventory.
+    
+    if (!inventory) return {
+      total: 0, count: 0, units: [], itemSales: []
+    };
+
+    const { lounge, retail, carwash, 
+           loungeNeedsPrice, retailNeedsPrice, carwashNeedsPrice,
+           loungeNeedsStock, retailNeedsStock, carwashNeedsStock } = inventory;
+
+    // Calculate total available stock quantity per unit
+    const loungeQty = sumMoney(lounge.map(i => Number(i.stockLevel) || 0));
+    const retailQty = sumMoney(retail.map(i => Number(i.stockLevel) || 0));
+    const carwashQty = sumMoney(carwash.map(i => Number(i.stockLevel) || 0));
+
+    // Calculate total inventory cost value = SUM(Available Quantity × Actual Unit Cost Price)
+    // Only include products with valid, recorded cost prices
+    const loungeCost = sumMoney(
+      lounge
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+    const retailCost = sumMoney(
+      retail
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+    const carwashCost = sumMoney(
+      carwash
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+
+    // Calculate total retail stock value = SUM(Available Quantity × Actual Selling Price)
+    // Only include products with valid, recorded selling prices
+    const loungeRetail = sumMoney(
+      lounge
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
+    const retailRetail = sumMoney(
+      retail
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
+    const carwashRetail = sumMoney(
+      carwash
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
+
+    const totalRevenue = sumMoney(filteredOrders.map(o => Number(o.total) || 0));
+    const orderCount = filteredOrders.length;
 
     const units = [
-      { name: 'Lounge', value: sumMoney(periodPaid.filter(o => o.type === 'LOUNGE').map(o => Number(o.total) || 0)), color: 'hsl(25, 100%, 50%)' },
-      { name: 'Retail', value: sumMoney(periodPaid.filter(o => o.type === 'STORE').map(o => Number(o.total) || 0)), color: 'hsl(240, 5.9%, 10%)' },
-      { name: 'Carwash', value: sumMoney(periodPaid.filter(o => o.type === 'CARWASH').map(o => Number(o.total) || 0)), color: 'hsl(240, 5.9%, 40%)' },
+      { name: 'Lounge', value: loungeRetail, cost: loungeCost, qty: loungeQty, needsPrice: loungeNeedsPrice, needsStock: loungeNeedsStock, color: 'hsl(25, 100%, 50%)' },
+      { name: 'Retail', value: retailRetail, cost: retailCost, qty: retailQty, needsPrice: retailNeedsPrice, needsStock: retailNeedsStock, color: 'hsl(240, 5.9%, 10%)' },
+      { name: 'Carwash', value: carwashRetail, cost: carwashCost, qty: carwashQty, needsPrice: carwashNeedsPrice, needsStock: carwashNeedsStock, color: 'hsl(240, 5.9%, 40%)' },
     ];
 
+    // Recalculate salesMap (unchanged from original logic)
     const salesMap = new Map<string, { name: string, qty: number, total: number, unit: string }>();
-    periodPaid.forEach(o => {
+    filteredOrders.forEach(o => {
       o.items?.forEach(item => {
         const lineTotal = calculateLineTotal(Math.max(0, Number(item.price) || 0), Math.max(0.01, Number(item.quantity) || 1));
         const existing = salesMap.get(item.productId);
@@ -150,7 +254,7 @@ export default function BusinessReports() {
     const itemSales = Array.from(salesMap.values()).sort((a, b) => b.qty - a.qty);
 
     return { total: totalRevenue, count: orderCount, units, itemSales };
-  }, [filteredOrders]);
+  }, [inventory, filteredOrders]);
 
   const paginatedItemSales = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -216,15 +320,19 @@ export default function BusinessReports() {
         {/* Departmental Distribution - The HQ Node */}
         <Card className="lg:col-span-4 border-none shadow-mobile rounded-[2.5rem] bg-zinc-900 text-white overflow-hidden border border-zinc-800">
            <CardHeader className="p-8 border-b border-white/5">
-              <CardTitle className="text-[10px] font-black uppercase tracking-[0.2em]">Revenue Distribution</CardTitle>
-           </CardHeader>
-           <CardContent className="p-8 space-y-6">
-              {stats.units.map((unit) => (
+             <CardTitle className="text-[10px] font-black uppercase tracking-[0.2em]">Revenue Distribution</CardTitle>
+          </CardHeader>
+          <CardContent className="p-8 space-y-6">
+            {inventory ? (
+              stats.units.map((unit) => (
                 <div key={unit.name} className="space-y-2">
                    <div className="flex justify-between items-end">
                       <div>
                          <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500">{unit.name}</p>
                          <p className="text-xl font-black tracking-tight">KES {unit.value.toLocaleString()}</p>
+                         <p className="text-[8px] text-zinc-400">
+                            Stock: {unit.qty.toLocaleString()} | Value: KES {unit.cost.toLocaleString()}
+                         </p>
                       </div>
                       <span className="text-[10px] font-bold text-zinc-600 uppercase">
                         {stats.total > 0 ? Math.round((unit.value / stats.total) * 100) : 0}%
@@ -236,9 +344,18 @@ export default function BusinessReports() {
                         style={{ width: `${stats.total > 0 ? (unit.value / stats.total) * 100 : 0}%` }} 
                       />
                    </div>
+                   {unit.needsPrice > 0 || unit.needsStock > 0 && (
+                      <div className="mt-2 text-[8px] text-zinc-500">
+                         {unit.needsPrice > 0 && <span>⚠ ${unit.needsPrice} items need price review</span>}
+                         {unit.needsStock > 0 && <span>⚠ ${unit.needsStock} items need stock review</span>}
+                      </div>
+                   )}
                 </div>
-              ))}
-           </CardContent>
+              ))
+            ) : (
+              <p className="text-zinc-500">Loading inventory data...</p>
+            )}
+          </CardContent>
         </Card>
 
         {/* Metric Cards */}
@@ -261,148 +378,136 @@ export default function BusinessReports() {
                  { id: 'ALL_TIME', label: 'All Time' },
                  { id: 'CUSTOM', label: 'Custom Range' },
                ].map((preset) => (
-                 <Button
-                   key={preset.id}
-                   onClick={() => { setDatePreset(preset.id as DatePreset); setCurrentPage(1); }}
-                   className={cn(
-                     "h-11 px-6 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all",
-                     datePreset === preset.id ? "bg-zinc-900 text-white shadow-lg" : "bg-transparent text-zinc-400 hover:text-zinc-900"
-                   )}
-                 >
-                   {preset.label}
-                 </Button>
-               ))}
-            </div>
+                  <Button
+                    key={preset.id}
+                    onClick={() => { setDatePreset(preset.id as DatePreset); setCurrentPage(1); }}
+                    className={cn(
+                      "h-11 px-6 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all",
+                      datePreset === preset.id ? "bg-zinc-900 text-white shadow-lg" : "bg-transparent text-zinc-400 hover:text-zinc-900"
+                    )}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+             </div>
 
-            {datePreset === 'CUSTOM' && (
-              <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-zinc-100 shadow-sm animate-in slide-in-from-right-4">
-                 <div className="flex items-center gap-2 px-3">
-                   <CalendarDays className="w-3.5 h-3.5 text-primary" />
-                   <Input 
-                     type="date" 
-                     value={startDate} 
-                     onChange={e => setStartDate(e.target.value)}
-                     className="h-9 w-36 border-none bg-zinc-50 rounded-xl text-[10px] font-black"
-                   />
-                   <span className="text-[9px] font-black text-zinc-300">TO</span>
-                   <Input 
-                     type="date" 
-                     value={endDate} 
-                     onChange={e => setEndDate(e.target.value)}
-                     className="h-9 w-36 border-none bg-zinc-50 rounded-xl text-[10px] font-black"
-                   />
-                 </div>
-              </div>
-            )}
-         </div>
-
-         <div className="flex flex-col md:flex-row items-center gap-4 bg-white p-4 rounded-[2rem] shadow-sm border border-zinc-100">
-            <div className="relative flex-1 w-full">
-               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-               <Input 
-                 placeholder="Search sold items or order IDs..." 
-                 value={searchTerm}
-                 onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-                 className="pl-12 h-14 bg-zinc-50 border-none rounded-2xl font-bold" 
-               />
-            </div>
-         </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-12 border-none shadow-mobile rounded-[2.5rem] bg-white border border-zinc-100 overflow-hidden flex flex-col">
-            <CardHeader className="p-8 border-b border-zinc-50 flex flex-row items-center justify-between shrink-0">
-               <div>
-                  <CardTitle className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Inventory Turnover Audit</CardTitle>
-                  <p className="text-[8px] font-bold text-zinc-300 uppercase tracking-widest mt-1">Ranking by sales volume</p>
-               </div>
-               <Button onClick={() => generateReportPreview('MOVEMENT')} variant="outline" className="h-10 px-5 rounded-xl border-zinc-100 text-[9px] font-black uppercase tracking-widest gap-2 bg-white">
-                 <LayoutList className="w-3.5 h-3.5" /> Full Audit
-               </Button>
-            </CardHeader>
-            <CardContent className="p-0 flex-1 overflow-y-auto no-scrollbar">
-               <Table>
-                  <TableHeader className="bg-zinc-50/50 sticky top-0 z-10">
-                     <TableRow className="border-zinc-50">
-                        <TableHead className="pl-8 h-12 text-[9px] uppercase font-black tracking-widest">Product Details</TableHead>
-                        <TableHead className="h-12 text-[9px] uppercase font-black tracking-widest text-center">Unit</TableHead>
-                        <TableHead className="h-12 text-[9px] uppercase font-black tracking-widest text-right">Qty Sold</TableHead>
-                        <TableHead className="pr-8 h-12 text-[9px] uppercase font-black tracking-widest text-right">Total Revenue</TableHead>
-                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                     {paginatedItemSales.map((item, idx) => (
-                       <TableRow key={idx} className="border-zinc-50 hover:bg-zinc-50/50 group transition-colors">
-                          <TableCell className="pl-8 py-4">
-                             <span className="text-xs font-black text-zinc-900 uppercase group-hover:text-primary transition-colors">{item.name}</span>
-                          </TableCell>
-                          <TableCell className="text-center">
-                             <Badge variant="outline" className="text-[7px] font-black uppercase border-zinc-100">{item.unit}</Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                             <span className="text-sm font-black text-zinc-900">{item.qty}</span>
-                          </TableCell>
-                          <TableCell className="text-right pr-8 font-bold text-zinc-600">
-                             KES {item.total.toLocaleString()}
-                          </TableCell>
-                       </TableRow>
-                     ))}
-                     {stats.itemSales.length === 0 && (
-                       <TableRow>
-                          <TableCell colSpan={4} className="py-20 text-center opacity-30">
-                             <RefreshCcw className="w-10 h-10 mx-auto mb-4 text-zinc-200" />
-                             <p className="text-[10px] font-black uppercase tracking-widest">No movement recorded for this period</p>
-                          </TableCell>
-                       </TableRow>
-                     )}
-                  </TableBody>
-               </Table>
-
-               {totalPages > 1 && (
-                  <div className="flex items-center justify-between px-8 py-4 bg-white border-t border-zinc-50">
-                     <p className="text-[10px] font-black uppercase text-zinc-400 tracking-widest">Showing {currentPage} of {totalPages} pages</p>
-                     <div className="flex gap-2">
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          disabled={currentPage === 1}
-                          onClick={() => setCurrentPage(p => p - 1)}
-                          className="h-9 px-4 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
-                        >
-                          <ChevronLeft className="w-4 h-4 mr-1" /> Prev
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          disabled={currentPage === totalPages}
-                          onClick={() => setCurrentPage(p => p + 1)}
-                          className="h-9 px-4 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
-                        >
-                          Next <ChevronRight className="w-4 h-4 ml-1" />
-                        </Button>
-                     </div>
+             {datePreset === 'CUSTOM' && (
+               <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-zinc-100 shadow-sm animate-in slide-in-from-right-4">
+                  <div className="flex items-center gap-2 px-3">
+                    <CalendarDays className="w-3.5 h-3.5 text-primary" />
+                    <Input 
+                      type="date" 
+                      value={startDate} 
+                      onChange={e => setStartDate(e.target.value)}
+                      className="h-9 w-36 border-none bg-zinc-50 rounded-xl text-[10px] font-black"
+                    />
+                    <span className="text-[9px] font-black text-zinc-300">TO</span>
+                    <Input 
+                      type="date" 
+                      value={endDate} 
+                      onChange={e => setEndDate(e.target.value)}
+                      className="h-9 w-36 border-none bg-zinc-50 rounded-xl text-[10px] font-black"
+                    />
                   </div>
-               )}
-            </CardContent>
-        </Card>
-      </div>
+               </div>
+             )}
+          </div>
+       </div>
 
-      <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
-         <DialogContent className="sm:max-w-md p-0 border-none bg-transparent shadow-none">
+       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+         <Card className="lg:col-span-12 border-none shadow-mobile rounded-[2.5rem] bg-white border border-zinc-100 overflow-hidden flex flex-col">
+             <CardHeader className="p-8 border-b border-zinc-50 flex flex-row items-center justify-between shrink-0">
+                <div>
+                   <CardTitle className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Inventory Turnover Audit</CardTitle>
+                   <p className="text-[8px] font-bold text-zinc-300 uppercase tracking-widest mt-1">Ranking by sales volume</p>
+                </div>
+                <Button onClick={() => generateReportPreview('MOVEMENT')} variant="outline" className="h-10 px-5 rounded-xl border-zinc-100 text-[9px] font-black uppercase tracking-widest gap-2 bg-white">
+                  <LayoutList className="w-3.5 h-3.5" /> Full Audit
+                </Button>
+             </CardHeader>
+             <CardContent className="p-0 flex-1 overflow-y-auto no-scrollbar">
+                <Table>
+                   <TableHeader className="bg-zinc-50/50 sticky top-0 z-10">
+                      <TableRow className="border-zinc-50">
+                         <TableHead className="pl-8 h-12 text-[9px] uppercase font-black tracking-widest">Product Details</TableHead>
+                         <TableHead className="h-12 text-[9px] uppercase font-black tracking-widest text-center">Unit</TableHead>
+                         <TableHead className="h-12 text-[9px] uppercase font-black tracking-widest text-right">Qty Sold</TableHead>
+                         <TableHead className="pr-8 h-12 text-[9px] uppercase font-black tracking-widest text-right">Total Revenue</TableHead>
+                      </TableRow>
+                   </TableHeader>
+                   <TableBody>
+                      {paginatedItemSales.map((item, idx) => (
+                        <TableRow key={idx} className="border-zinc-50 hover:bg-zinc-50/50 group transition-colors">
+                           <TableCell className="pl-8 py-4">
+                              <span className="text-xs font-black text-zinc-900 uppercase group-hover:text-primary transition-colors">{item.name}</span>
+                           </TableCell>
+                           <TableCell className="text-center">
+                              <Badge variant="outline" className="text-[7px] font-black uppercase border-zinc-100">{item.unit}</Badge>
+                           </TableCell>
+                           <TableCell className="text-right">
+                              <span className="text-sm font-black text-zinc-900">{item.qty}</span>
+                           </TableCell>
+                           <TableCell className="text-right pr-8 font-bold text-zinc-600">
+                              KES {item.total.toLocaleString()}
+                           </TableCell>
+                        </TableRow>
+                      ))}
+                      {stats.itemSales.length === 0 && (
+                        <TableRow>
+                           <TableCell colSpan={4} className="py-20 text-center opacity-30">
+                              <RefreshCcw className="w-10 h-10 mx-auto mb-4 text-zinc-200" />
+                              <p className="text-[10px] font-black uppercase tracking-widest">No movement recorded for this period</p>
+                           </TableCell>
+                        </TableRow>
+                      )}
+                   </TableBody>
+                </Table>
+
+                {totalPages > 1 && (
+                   <div className="flex items-center justify-between px-8 py-4 bg-white border-t border-zinc-50">
+                      <p className="text-[10px] font-black uppercase text-zinc-400 tracking-widest">Showing {currentPage} of {totalPages} pages</p>
+                      <div className="flex gap-2">
+                         <Button 
+                           variant="outline" 
+                           size="sm" 
+                           disabled={currentPage === 1}
+                           onClick={() => setCurrentPage(p => p - 1)}
+                           className="h-9 px-4 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
+                         >
+                           <ChevronLeft className="w-4 h-4 mr-1" /> Prev
+                         </Button>
+                         <Button 
+                           variant="outline" 
+                           size="sm" 
+                           disabled={currentPage === totalPages}
+                           onClick={() => setCurrentPage(p => p + 1)}
+                           className="h-9 px-4 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
+                         >
+                           Next <ChevronRight className="w-4 h-4 ml-1" /> Next
+                         </Button>
+                      </div>
+                   </div>
+                )}
+             </CardContent>
+         </Card>
+       </div>
+
+       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
+          <DialogContent className="sm:max-w-md p-0 border-none bg-transparent shadow-none">
             <div className="sr-only">
                <DialogTitle>Business Report Preview</DialogTitle>
                <DialogDescription>Summary of sales performance and item turnover.</DialogDescription>
             </div>
             <ReceiptPreview data={pendingReport} onClose={() => setIsPreviewOpen(false)} />
-         </DialogContent>
-      </Dialog>
+          </DialogContent>
+       </Dialog>
     </div>
   );
 }
 
 function MetricCard({ title, value, sub, icon: Icon, color = "text-zinc-900" }: any) {
   return (
-    <Card className="border-none shadow-sm rounded-[2rem] bg-white p-8 border border-zinc-100 group hover:bg-zinc-50 transition-colors">
+    <Card className="border-none shadow-sm rounded-[2rem] bg-white p-8 border border-zinc-100 group:hover:bg-zinc-50 transition-colors">
         <div className="w-12 h-12 rounded-2xl bg-zinc-50 flex items-center justify-center mb-6 shadow-inner group-hover:scale-110 transition-transform">
            <Icon className={cn("w-6 h-6", color)} />
         </div>
