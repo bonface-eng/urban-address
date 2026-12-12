@@ -47,7 +47,6 @@ import { Order } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { calculateLineTotal, sumMoney } from '@/lib/money';
-import { calculateStockValuation, formatKesAmount } from '@/lib/inventory-valuation';
 
 type DatePreset = 'TODAY' | 'YESTERDAY' | 'LAST_7_DAYS' | 'LAST_30_DAYS' | 'ALL_TIME' | 'CUSTOM';
 
@@ -175,38 +174,61 @@ export default function BusinessReports() {
     // rather than order totals. This ensures stock values reflect real inventory.
     
     if (!inventory) return {
-      total: 0, count: 0, totalInventoryCost: 0,
-      units: [] as Array<{ name: string; key: string; value: number; cost: number; qty: number; needsPrice: number; needsStock: number; needsCost: number; sales: number; color: string }>,
-      itemSales: [] as Array<{ name: string; qty: number; total: number; unit: string }>
+      total: 0, count: 0, units: [], itemSales: []
     };
 
     const { lounge, retail, carwash, 
            loungeNeedsPrice, retailNeedsPrice, carwashNeedsPrice,
            loungeNeedsStock, retailNeedsStock, carwashNeedsStock } = inventory;
 
-    // Stock valuation at COST via the shared utility (costPrice x quantity
-    // on hand, active items only). Selling-price valuation is not used.
-    const loungeValuation = calculateStockValuation(lounge);
-    const retailValuation = calculateStockValuation(retail);
-    const carwashValuation = calculateStockValuation(carwash);
-    const totalInventoryCost = sumMoney([
-      loungeValuation.stockValueAtCost,
-      retailValuation.stockValueAtCost,
-      carwashValuation.stockValueAtCost,
-    ]);
+    // Calculate total available stock quantity per unit
+    const loungeQty = sumMoney(lounge.map(i => Number(i.stockLevel) || 0));
+    const retailQty = sumMoney(retail.map(i => Number(i.stockLevel) || 0));
+    const carwashQty = sumMoney(carwash.map(i => Number(i.stockLevel) || 0));
+
+    // Calculate total inventory cost value = SUM(Available Quantity × Actual Unit Cost Price)
+    // Only include products with valid, recorded cost prices
+    const loungeCost = sumMoney(
+      lounge
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+    const retailCost = sumMoney(
+      retail
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+    const carwashCost = sumMoney(
+      carwash
+        .filter(i => i.costPrice != null && i.costPrice > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
+    );
+
+    // Calculate total retail stock value = SUM(Available Quantity × Actual Selling Price)
+    // Only include products with valid, recorded selling prices
+    const loungeRetail = sumMoney(
+      lounge
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
+    const retailRetail = sumMoney(
+      retail
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
+    const carwashRetail = sumMoney(
+      carwash
+        .filter(i => i.price != null && i.price > 0)
+        .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
+    );
 
     const totalRevenue = sumMoney(filteredOrders.map(o => Number(o.total) || 0));
     const orderCount = filteredOrders.length;
-    const salesByUnit: Record<string, number> = {
-      LOUNGE: sumMoney(filteredOrders.filter(o => o.type === 'LOUNGE').map(o => Number(o.total) || 0)),
-      STORE: sumMoney(filteredOrders.filter(o => o.type === 'STORE').map(o => Number(o.total) || 0)),
-      CARWASH: sumMoney(filteredOrders.filter(o => o.type === 'CARWASH').map(o => Number(o.total) || 0)),
-    };
 
     const units = [
-      { name: 'Lounge', key: 'LOUNGE', value: loungeValuation.stockValueAtCost, cost: loungeValuation.stockValueAtCost, qty: loungeValuation.totalQuantity, needsPrice: loungeNeedsPrice, needsStock: loungeNeedsStock, needsCost: loungeValuation.missingCostCount, sales: salesByUnit.LOUNGE, color: 'hsl(25, 100%, 50%)' },
-      { name: 'Retail', key: 'STORE', value: retailValuation.stockValueAtCost, cost: retailValuation.stockValueAtCost, qty: retailValuation.totalQuantity, needsPrice: retailNeedsPrice, needsStock: retailNeedsStock, needsCost: retailValuation.missingCostCount, sales: salesByUnit.STORE, color: 'hsl(240, 5.9%, 10%)' },
-      { name: 'Carwash', key: 'CARWASH', value: carwashValuation.stockValueAtCost, cost: carwashValuation.stockValueAtCost, qty: carwashValuation.totalQuantity, needsPrice: carwashNeedsPrice, needsStock: carwashNeedsStock, needsCost: carwashValuation.missingCostCount, sales: salesByUnit.CARWASH, color: 'hsl(240, 5.9%, 40%)' },
+      { name: 'Lounge', value: loungeRetail, cost: loungeCost, qty: loungeQty, needsPrice: loungeNeedsPrice, needsStock: loungeNeedsStock, color: 'hsl(25, 100%, 50%)' },
+      { name: 'Retail', value: retailRetail, cost: retailCost, qty: retailQty, needsPrice: retailNeedsPrice, needsStock: retailNeedsStock, color: 'hsl(240, 5.9%, 10%)' },
+      { name: 'Carwash', value: carwashRetail, cost: carwashCost, qty: carwashQty, needsPrice: carwashNeedsPrice, needsStock: carwashNeedsStock, color: 'hsl(240, 5.9%, 40%)' },
     ];
 
     // Recalculate salesMap (unchanged from original logic)
@@ -231,7 +253,7 @@ export default function BusinessReports() {
 
     const itemSales = Array.from(salesMap.values()).sort((a, b) => b.qty - a.qty);
 
-    return { total: totalRevenue, count: orderCount, units, itemSales, totalInventoryCost };
+    return { total: totalRevenue, count: orderCount, units, itemSales };
   }, [inventory, filteredOrders]);
 
   const paginatedItemSales = useMemo(() => {
@@ -268,7 +290,7 @@ export default function BusinessReports() {
           items: [
             { name: "Gross Sales", quantity: 1, price: stats.total },
             { name: "Transactions", quantity: 1, price: stats.count },
-            ...stats.units.map(u => ({ name: `${u.name} Sales`, quantity: 1, price: u.sales }))
+            ...stats.units.map(u => ({ name: `${u.name} Sales`, quantity: 1, price: u.value }))
           ]
         };
       }
@@ -298,7 +320,7 @@ export default function BusinessReports() {
         {/* Departmental Distribution - The HQ Node */}
         <Card className="lg:col-span-4 border-none shadow-mobile rounded-[2.5rem] bg-zinc-900 text-white overflow-hidden border border-zinc-800">
            <CardHeader className="p-8 border-b border-white/5">
-             <CardTitle className="text-[10px] font-black uppercase tracking-[0.2em]">Stock Value (at Cost)</CardTitle>
+             <CardTitle className="text-[10px] font-black uppercase tracking-[0.2em]">Revenue Distribution</CardTitle>
           </CardHeader>
           <CardContent className="p-8 space-y-6">
             {inventory ? (
@@ -307,39 +329,31 @@ export default function BusinessReports() {
                    <div className="flex justify-between items-end">
                       <div>
                          <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500">{unit.name}</p>
-                         <p className="text-xl font-black tracking-tight break-words" title={formatKesAmount(unit.cost)}>{formatKesAmount(unit.cost)}</p>
+                         <p className="text-xl font-black tracking-tight">KES {unit.value.toLocaleString()}</p>
                          <p className="text-[8px] text-zinc-400">
-                            Qty on hand: {unit.qty.toLocaleString()} | Sales this period: {formatKesAmount(unit.sales)}
+                            Stock: {unit.qty.toLocaleString()} | Value: KES {unit.cost.toLocaleString()}
                          </p>
                       </div>
                       <span className="text-[10px] font-bold text-zinc-600 uppercase">
-                        {stats.totalInventoryCost > 0 ? Math.round((unit.cost / stats.totalInventoryCost) * 100) : 0}%
+                        {stats.total > 0 ? Math.round((unit.value / stats.total) * 100) : 0}%
                       </span>
                    </div>
                    <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
                       <div 
                         className={cn("h-full transition-all duration-1000", unit.name === 'Lounge' ? 'bg-amber-500' : unit.name === 'Retail' ? 'bg-white' : 'bg-primary')} 
-                        style={{ width: `${stats.totalInventoryCost > 0 ? (unit.cost / stats.totalInventoryCost) * 100 : 0}%` }} 
+                        style={{ width: `${stats.total > 0 ? (unit.value / stats.total) * 100 : 0}%` }} 
                       />
                    </div>
-                   {(unit.needsPrice > 0 || unit.needsStock > 0 || unit.needsCost > 0) && (
+                   {unit.needsPrice > 0 || unit.needsStock > 0 && (
                       <div className="mt-2 text-[8px] text-zinc-500">
-                         {unit.needsPrice > 0 && <span>⚠ {unit.needsPrice} items need price review</span>}
-                         {unit.needsStock > 0 && <span>⚠ {unit.needsStock} items need stock review</span>}
-                         {unit.needsCost > 0 && <span>⚠ {unit.needsCost} items missing cost price (excluded from stock value)</span>}
+                         {unit.needsPrice > 0 && <span>⚠ ${unit.needsPrice} items need price review</span>}
+                         {unit.needsStock > 0 && <span>⚠ ${unit.needsStock} items need stock review</span>}
                       </div>
                    )}
                 </div>
               ))
             ) : (
               <p className="text-zinc-500">Loading inventory data...</p>
-            )}
-            {inventory && (
-              <div className="border-t border-zinc-100 pt-4">
-                <p className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Total Inventory Value (at Cost)</p>
-                <p className="text-2xl font-black tracking-tight break-words text-white" title={formatKesAmount(stats.totalInventoryCost ?? 0)}>{formatKesAmount(stats.totalInventoryCost ?? 0)}</p>
-                <p className="text-[8px] text-zinc-400">Lounge {formatKesAmount(stats.units[0]?.cost ?? 0)} · Retail {formatKesAmount(stats.units[1]?.cost ?? 0)} · Carwash {formatKesAmount(stats.units[2]?.cost ?? 0)}</p>
-              </div>
             )}
           </CardContent>
         </Card>
@@ -348,7 +362,7 @@ export default function BusinessReports() {
         <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4 ua-metric-strip">
           <MetricCard title="Revenue Total" value={`KES ${stats.total.toLocaleString()}`} sub={`Net volume for period`} icon={Target} color="text-primary" />
           <MetricCard title="Transaction Count" value={stats.count.toString()} sub={`Authorized orders`} icon={TrendingUp} />
-          <MetricCard title="Total Inventory (at Cost)" value={formatKesAmount(stats.totalInventoryCost ?? 0)} sub={`Lounge + Retail + Carwash stock at cost`} icon={LayoutList} />
+          <MetricCard title="Departmental Split" value={stats.units.length.toString()} sub={`Active units`} icon={LayoutList} />
           <MetricCard title="System Node" value="HQ NOMINAL" sub={`Real-time sync active`} icon={ShieldCheck} color="text-green-600" />
         </div>
       </div>
