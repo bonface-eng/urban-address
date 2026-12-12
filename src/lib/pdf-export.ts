@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { Product, BusinessUnit } from '@/lib/types';
+import { calculateStockValuation, formatKesAmount } from '@/lib/inventory-valuation';
 
 interface ExportPDFOptions {
   inventory: Product[];
@@ -47,7 +48,18 @@ export function exportInventoryAuditPDF({ inventory, unit }: ExportPDFOptions) {
     doc.setTextColor(113, 113, 122); // Zinc muted
     doc.text(`Date: ${dateStr}  |  Ref: ${refCode}  |  Location: Nakuru HQ`, margin, y + 15);
 
-    y += 18;
+    const valuation = calculateStockValuation(inventory);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      valuation.missingCostCount > 0
+        ? `Total Stock Value (at Cost): ${formatKesAmount(valuation.stockValueAtCost)}  |  Excludes ${valuation.missingCostCount} items missing cost price`
+        : `Total Stock Value (at Cost): ${formatKesAmount(valuation.stockValueAtCost)}`,
+      margin, y + 20
+    );
+
+    y += 23;
 
     // Header Divider Line
     doc.setDrawColor(24, 24, 27);

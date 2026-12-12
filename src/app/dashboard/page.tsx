@@ -74,6 +74,7 @@ import Link from 'next/link';
 import { toast } from '@/hooks/use-toast';
 import { AIBriefing } from '@/components/intelligence/ai-briefing';
 import { sumMoney } from '@/lib/money';
+import { calculateStockValuation, formatKesAmount } from '@/lib/inventory-valuation';
 import { ShiftReportDialog } from '@/components/pos/shift-report-dialog';
 import { generateShiftReportTxt, downloadTxtFile } from '@/lib/shift-report-utils';
 
@@ -229,6 +230,23 @@ export default function DashboardPage() {
       velocityData = Object.entries(days).map(([name, total]) => ({ name, total })).reverse();
     }
 
+    // Combined inventory value at COST, split by section (shared utility).
+    const allInventory = inventory ?? [];
+    const loungeValuation = calculateStockValuation(allInventory.filter(i => i.unit === 'LOUNGE'));
+    const storeDeptValuation = calculateStockValuation(allInventory.filter(i => i.unit === 'STORE' && i.department !== 'AUTO_ACCESSORIES'));
+    const autoAccessoriesValuation = calculateStockValuation(allInventory.filter(i => i.unit === 'STORE' && i.department === 'AUTO_ACCESSORIES'));
+    const carwashValuation = calculateStockValuation(allInventory.filter(i => i.unit === 'CARWASH'));
+    const retailShopValuation = sumMoney([storeDeptValuation.stockValueAtCost, autoAccessoriesValuation.stockValueAtCost]);
+    const inventoryValuation = {
+      lounge: loungeValuation.stockValueAtCost,
+      retailShop: retailShopValuation,
+      storeDepartment: storeDeptValuation.stockValueAtCost,
+      autoAccessories: autoAccessoriesValuation.stockValueAtCost,
+      carwash: carwashValuation.stockValueAtCost,
+      total: sumMoney([loungeValuation.stockValueAtCost, retailShopValuation, carwashValuation.stockValueAtCost]),
+      missingCostCount: loungeValuation.missingCostCount + storeDeptValuation.missingCostCount + autoAccessoriesValuation.missingCostCount + carwashValuation.missingCostCount,
+    };
+
     const lowStockItems = inventory?.filter(i => i.unit !== 'CARWASH' && (i.stockLevel || 0) <= (i.minStock || 0)) || [];
     const activeNodes = terminals?.filter(t => t.status === 'OPEN').length || 0;
 
@@ -329,7 +347,8 @@ export default function DashboardPage() {
       baseOrders,
       servicesVsProducts,
       departmentalComparison,
-      topSoldComparison
+      topSoldComparison,
+      inventoryValuation
     };
   }, [allOrders, timeThreshold, inventory, terminals, role, profile, isSuperAdmin, dateFilter]);
 
@@ -415,6 +434,26 @@ export default function DashboardPage() {
            </Badge>
         </div>
       </div>
+
+      {!stats.isPersonalView && (
+        <Card className="border-none shadow-mobile rounded-[2.5rem] bg-white overflow-hidden border border-zinc-100">
+          <CardHeader className="p-8 border-b border-zinc-50">
+            <CardTitle className="text-[11px] font-black uppercase tracking-[0.2em] text-zinc-900">Total Inventory Value (at Cost)</CardTitle>
+            <p className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1">
+              Stock on hand at cost price · {formatKesAmount(stats.inventoryValuation.total)}
+              {stats.inventoryValuation.missingCostCount > 0 && ` · excludes ${stats.inventoryValuation.missingCostCount} items missing cost price`}
+            </p>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-50">
+              <KPIInternalCell title="Retail Shop — Store" value={formatKesAmount(stats.inventoryValuation.storeDepartment)} />
+              <KPIInternalCell title="Auto Accessories" value={formatKesAmount(stats.inventoryValuation.autoAccessories)} />
+              <KPIInternalCell title="Lounge" value={formatKesAmount(stats.inventoryValuation.lounge)} color="text-amber-600" />
+              <KPIInternalCell title="Services / Car Wash" value={formatKesAmount(stats.inventoryValuation.carwash)} color="text-primary" />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
          <AIBriefing 

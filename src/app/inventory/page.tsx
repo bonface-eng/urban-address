@@ -88,6 +88,7 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ImageUpload } from '@/components/shared/image-upload';
 import { refreshProductCatalogueCache } from '@/lib/actions';
 import { exportAsReceiptText } from '@/lib/csv-export';
+import { calculateItemStockValueAtCost, calculateStockValuation, formatKesAmount } from '@/lib/inventory-valuation';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { getStoreProductImage } from '@/lib/store-product-images';
 import { getLoungeProductImage } from '@/lib/lounge-product-images';
@@ -102,7 +103,7 @@ const inventoryImage = (item: Product) => item.unit === 'STORE'
   ? getStoreProductImage(item)
   : item.unit === 'LOUNGE' ? getLoungeProductImage(item) : item.image;
 
-type StockStatusFilter = 'ALL' | 'IN_STOCK' | 'LOW' | 'OUT' | 'NEEDS_PRICE' | 'NEEDS_STOCK' | 'NEEDS_REVIEW' | 'MISSING_IMAGE' | 'ARCHIVED';
+type StockStatusFilter = 'ALL' | 'IN_STOCK' | 'LOW' | 'OUT' | 'NEEDS_PRICE' | 'NEEDS_COST' | 'NEEDS_STOCK' | 'NEEDS_REVIEW' | 'MISSING_IMAGE' | 'ARCHIVED';
 type SortOption = 'name_asc' | 'name_desc' | 'price_desc' | 'price_asc' | 'stock_asc' | 'stock_desc' | 'value_desc';
 
 export default function InventoryCatalogue() {
@@ -477,12 +478,12 @@ export default function InventoryCatalogue() {
       return;
     }
 
-    const headers = ['ID', 'Name', 'Category', 'Subcategory', 'Size', 'Unit', 'Barcode', 'Sale Price (KES)', 'Cost Price (KES)', 'Stock Level', 'Min Stock Alert', 'Stock Value (KES)', 'Needs Review', 'Review Notes', 'Status'];
+    const headers = ['ID', 'Name', 'Category', 'Subcategory', 'Size', 'Unit', 'Barcode', 'Sale Price (KES)', 'Cost Price (KES)', 'Stock Level', 'Min Stock Alert', 'Total Cost Value (KES)', 'Needs Review', 'Review Notes', 'Status'];
     const rows = filteredInventory.map(item => {
       const isLow = item.unit !== 'CARWASH' && item.stockLevel !== null && (item.stockLevel || 0) <= (item.minStock || 0);
       const isOut = item.unit !== 'CARWASH' && item.stockLevel !== null && (item.stockLevel || 0) === 0;
       const statusStr = item.archived ? 'ARCHIVED' : (item.unit === 'CARWASH' ? 'SERVICE' : (isOut ? 'OUT OF STOCK' : (isLow ? 'LOW STOCK' : 'IN STOCK')));
-      const itemVal = item.unit === 'CARWASH' ? 0 : ((item.price || 0) * (item.stockLevel || 0));
+      const itemVal = calculateItemStockValueAtCost(item);
 
       return [
         `"${item.id || ''}"`,
@@ -623,6 +624,8 @@ export default function InventoryCatalogue() {
         matchesStatus = item.unit !== 'CARWASH' && item.stockLevel !== null && item.stockLevel !== undefined && (item.stockLevel || 0) <= (item.minStock || 0) && (item.stockLevel || 0) > 0;
       } else if (stockStatusFilter === 'OUT') {
         matchesStatus = item.unit !== 'CARWASH' && item.stockLevel !== null && item.stockLevel !== undefined && (item.stockLevel || 0) === 0;
+      } else if (stockStatusFilter === 'NEEDS_COST') {
+        matchesStatus = item.unit !== 'CARWASH' && !(item.costPrice !== null && item.costPrice !== undefined && Number(item.costPrice) > 0);
       } else if (stockStatusFilter === 'NEEDS_PRICE') {
         matchesStatus = item.price === null || item.price === undefined || item.price <= 0;
       } else if (stockStatusFilter === 'NEEDS_STOCK') {
@@ -642,7 +645,7 @@ export default function InventoryCatalogue() {
         case 'price_asc': return (a.price ?? 0) - (b.price ?? 0);
         case 'stock_desc': return (b.stockLevel ?? 0) - (a.stockLevel ?? 0);
         case 'stock_asc': return (a.stockLevel ?? 0) - (b.stockLevel ?? 0);
-        case 'value_desc': return ((b.price ?? 0) * (b.stockLevel ?? 0)) - ((a.price ?? 0) * (a.stockLevel ?? 0));
+        case 'value_desc': return calculateItemStockValueAtCost(b) - calculateItemStockValueAtCost(a);
         default: return 0;
       }
     });
@@ -658,7 +661,8 @@ export default function InventoryCatalogue() {
     if (!inventory) return { 
       total: 0, lowStock: 0, outOfStock: 0, archivedCount: 0,
       needsPriceCount: 0, needsStockCount: 0, needsReviewCount: 0, missingImageCount: 0,
-      totalValue: 0, totalCost: 0, estProfit: 0, lowStockItems: [],
+      stockValueAtCost: 0, totalCost: 0, missingCostCount: 0, negativeQuantityCount: 0,
+      costExceedsSellingCount: 0, grossMarginPercent: null as number | null, marginBasisItemCount: 0, lowStockItems: [] as Product[],
       outOfStockItems: [], categoryValues: {} as Record<string, number>
     };
 
@@ -673,27 +677,24 @@ export default function InventoryCatalogue() {
     const needsReviewItems = activeItems.filter(i => i.needsReview === true);
     const missingImageItems = activeItems.filter(i => !inventoryImage(i));
 
-    let totalValue = 0;
-    let totalCost = 0;
-    const categoryValues: Record<string, number> = {};
-
-    activeItems.forEach(item => {
-      if (item.unit !== 'CARWASH') {
-        const itemVal = (item.price || 0) * (item.stockLevel || 0);
-        const itemCost = (item.costPrice || 0) * (item.stockLevel || 0);
-        totalValue += itemVal;
-        totalCost += itemCost;
-        categoryValues[item.category] = (categoryValues[item.category] || 0) + itemVal;
-      }
-    });
+    // Stock value at COST (costPrice x quantity on hand) via the shared
+    // valuation utility — never selling price x quantity. Items with no
+    // recorded cost contribute 0 and are counted for follow-up.
+    const valuation = calculateStockValuation(activeItems);
 
     return {
       total: activeItems.length, lowStock: lowStockItems.length, outOfStock: outOfStockItems.length,
       archivedCount: archivedItems.length, needsPriceCount: needsPriceItems.length,
       needsStockCount: needsStockItems.length, needsReviewCount: needsReviewItems.length,
       missingImageCount: missingImageItems.length,
-      totalValue, totalCost, estProfit: totalValue - totalCost,
-      lowStockItems, outOfStockItems, categoryValues
+      stockValueAtCost: valuation.stockValueAtCost,
+      totalCost: valuation.stockValueAtCost,
+      missingCostCount: valuation.missingCostCount,
+      negativeQuantityCount: valuation.negativeQuantityCount,
+      costExceedsSellingCount: valuation.costExceedsSellingCount,
+      grossMarginPercent: valuation.grossMarginPercent,
+      marginBasisItemCount: valuation.marginBasisItemCount,
+      lowStockItems, outOfStockItems, categoryValues: valuation.categoryValuesAtCost
     };
   }, [inventory, activeUnitTab, selectedDepartmentFilter]);
 
@@ -929,8 +930,8 @@ export default function InventoryCatalogue() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-6 md:mb-8 ua-metric-strip">
            <MetricMiniCard title="Total Items" value={stats.total.toString()} sub={`${stats.archivedCount} Archived`} icon={Boxes} />
-           <MetricMiniCard title="Stock Value" value={`KES ${stats.totalValue.toLocaleString()}`} sub="Retail Valuation" icon={DollarSign} color="text-emerald-600" />
-           <MetricMiniCard title="Margin %" value={stats.totalValue > 0 ? `${Math.round((stats.estProfit / stats.totalValue) * 100)}%` : '0%'} sub={`Cost: KES ${stats.totalCost.toLocaleString()}`} icon={TrendingUp} />
+           <MetricMiniCard title="Stock Value (at Cost)" value={formatKesAmount(stats.stockValueAtCost)} sub={stats.missingCostCount > 0 ? `Excludes ${stats.missingCostCount} items missing cost price` : 'Cost price x quantity on hand'} icon={DollarSign} color="text-emerald-600" />
+           <MetricMiniCard title="Margin %" value={stats.grossMarginPercent != null ? `${stats.grossMarginPercent.toLocaleString('en-KE', { maximumFractionDigits: 2 })}%` : '—'} sub={stats.grossMarginPercent != null ? `Based on ${stats.marginBasisItemCount} costed items` : 'Missing cost data'} icon={TrendingUp} />
            <MetricMiniCard 
              title="Low Stock" 
              value={stats.lowStock.toString()} 
@@ -948,6 +949,18 @@ export default function InventoryCatalogue() {
              onClick={handlePrintOutOfStock} 
            />
         </div>
+
+        {(stats.missingCostCount > 0 || stats.negativeQuantityCount > 0 || stats.costExceedsSellingCount > 0) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 mb-4 text-[10px] font-bold uppercase tracking-widest text-amber-700" role="status">
+            {stats.missingCostCount > 0 && (
+              <button type="button" onClick={() => { setStockStatusFilter('NEEDS_COST'); setCurrentPage(1); }} className="inline-flex items-center gap-1.5 text-amber-700 underline-offset-2 hover:underline">
+                <AlertTriangle className="w-3.5 h-3.5" /> {stats.missingCostCount} items missing cost price — excluded from stock value
+              </button>
+            )}
+            {stats.negativeQuantityCount > 0 && <span>⚠ {stats.negativeQuantityCount} items with negative stock (valued at 0)</span>}
+            {stats.costExceedsSellingCount > 0 && <span>⚠ {stats.costExceedsSellingCount} items where cost exceeds selling price</span>}
+          </div>
+        )}
 
         <div className="ua-inventory-toolbar flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white p-4 rounded-[2rem] shadow-sm border border-zinc-100 mb-4">
           <div className="flex flex-col sm:flex-row items-center gap-3 flex-1">
@@ -967,6 +980,7 @@ export default function InventoryCatalogue() {
                     <SelectItem value="LOW" className="text-[10px] font-black uppercase text-amber-600">Low Stock ({stats.lowStock})</SelectItem>
                     <SelectItem value="OUT" className="text-[10px] font-black uppercase text-red-600">Out of Stock ({stats.outOfStock})</SelectItem>
                     <SelectItem value="NEEDS_PRICE" className="text-[10px] font-black uppercase text-amber-600">Needs Price ({stats.needsPriceCount})</SelectItem>
+                    <SelectItem value="NEEDS_COST" className="text-[10px] font-black uppercase text-amber-600">Needs Cost Price ({stats.missingCostCount})</SelectItem>
                     <SelectItem value="NEEDS_STOCK" className="text-[10px] font-black uppercase text-blue-600">Needs Stock ({stats.needsStockCount})</SelectItem>
                     <SelectItem value="NEEDS_REVIEW" className="text-[10px] font-black uppercase text-purple-600">Needs Review ({stats.needsReviewCount})</SelectItem>
                     <SelectItem value="MISSING_IMAGE" className="text-[10px] font-black uppercase text-zinc-500">Missing Image ({stats.missingImageCount})</SelectItem>
@@ -1096,7 +1110,7 @@ export default function InventoryCatalogue() {
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-zinc-400">Service Type</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Price</TableHead>
                   <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Stock</TableHead>
-                  <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Valuation</TableHead>
+                  <TableHead className="h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Value (at Cost)</TableHead>
                   <TableHead className="pr-8 h-16 text-[10px] uppercase font-black tracking-widest text-right text-zinc-400">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1195,7 +1209,7 @@ export default function InventoryCatalogue() {
                          </div>
                       </TableCell>
                       <TableCell className="text-right font-black text-zinc-500 text-xs">
-                        {item.unit === 'CARWASH' ? 'KES 0' : (item.price !== null && item.stockLevel !== null ? `KES ${((item.price || 0) * (item.stockLevel || 0)).toLocaleString()}` : '—')}
+                        {item.unit === 'CARWASH' ? 'KES 0' : (item.stockLevel !== null && item.stockLevel !== undefined ? formatKesAmount(calculateItemStockValueAtCost(item)) : '—')}
                       </TableCell>
                       <TableCell className="text-right pr-8">
                         <div className="flex items-center justify-end gap-1">
@@ -1400,8 +1414,8 @@ function MetricMiniCard({ title, value, sub, icon: Icon, color = "text-zinc-900"
          </div>
          {onClick && <ChevronRight className="w-3.5 h-3.5 text-zinc-200 group-hover:text-primary transition-all" />}
       </div>
-      <h3 className="text-2xl md:text-3xl font-black font-headline tracking-tighter truncate">{value}</h3>
-      <p className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">{sub}</p>
+      <h3 title={String(value)} className="text-xl sm:text-2xl xl:text-[1.65rem] font-black font-headline tracking-tighter leading-tight break-words">{value}</h3>
+      <p title={sub ? String(sub) : undefined} className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 break-words">{sub}</p>
     </Card>
   );
 }
