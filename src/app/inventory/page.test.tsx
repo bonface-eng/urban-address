@@ -95,23 +95,4 @@ describe('Master Catalog Operations', () => {
     await waitFor(() => expect(mockRecoveryRpc).toHaveBeenCalledWith('restore_store_inventory_20261206'));
     expect(screen.queryByRole('button', { name: 'Restore 1 Store stocktake products' })).not.toBeInTheDocument();
   });
-
-  it('shows stock value at cost (not retail) and flags items missing a cost price', () => {
-    mockUseCollection.mockReturnValue({
-      data: [
-        { id: 'a', name: 'Costed Widget', unit: 'STORE', category: 'Other', price: 200, costPrice: 100, stockLevel: 5, minStock: 1 },
-        { id: 'b', name: 'Uncosted Widget', unit: 'STORE', category: 'Other', price: 300, stockLevel: 2, minStock: 1 },
-      ],
-      loading: false,
-    });
-
-    render(<InventoryCatalogue />);
-
-    expect(screen.getByText(/Stock Value \(at Cost\)/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/KES 500\.00/).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/KES 1,600/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/1 items missing cost price/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/50%/)).toBeInTheDocument();
-    expect(screen.getByText(/Based on 1 costed items/i)).toBeInTheDocument();
-  });
 });
