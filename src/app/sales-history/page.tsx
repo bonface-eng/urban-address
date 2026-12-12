@@ -152,7 +152,7 @@ export default function SalesHistoryPage() {
   const { data: orders, loading } = useCollection<Order>(ordersQuery);
 
   const commissionsQuery = useMemoSupabase(() => {
-    if (!firestore || (filterUnit !== 'CARWASH' && filterUnit !== 'ALL')) return null;
+    if (!firestore) return null;
     return query(collection(firestore, 'carwash_commissions'), orderBy('createdAt', 'desc'));
   }, [firestore, filterUnit]);
   const { data: commissionEntries, loading: commissionsLoading, error: commissionsError } =
@@ -183,13 +183,10 @@ export default function SalesHistoryPage() {
     
     let baseList = orders;
     
-    // Privacy Logic: Non-admins should only see their assigned units for PAID orders
-    if (!isSuperAdmin && (role === 'CASHIER' || role === 'STOREKEEPER' || role === 'ATTENDANT')) {
-      const units = profile?.assignedUnits || [];
-      if (units.length > 0) {
-        baseList = baseList.filter(o => units.includes(o.type as BusinessUnit));
-      }
-    }
+    // Non-admins can see all business-wide transaction history across all departments.
+    // Department filtering is available via the UI filter, not enforced by role.
+    // Admins retain complete access across all departments.
+    // Previously this filtered by assignedUnits which incorrectly restricted cross-department visibility.
 
     return baseList.filter(o => {
       // BACKLOG PRIVACY: Lounge and Store held bills should only appear in individual tabs not global.
@@ -271,12 +268,10 @@ export default function SalesHistoryPage() {
     let baseList = orders;
 
     // Match the visibility rules used by the transaction list.
-    if (!isSuperAdmin && (role === 'CASHIER' || role === 'STOREKEEPER' || role === 'ATTENDANT')) {
-      const units = profile?.assignedUnits || [];
-      if (units.length > 0) {
-        baseList = baseList.filter(order => units.includes(order.type as BusinessUnit));
-      }
-    }
+    // Non-admins can see all business-wide transaction history across all departments.
+    // Department filtering is available via the UI filter, not enforced by role.
+    // Admins retain complete access across all departments.
+    // Previously this filtered by assignedUnits which incorrectly restricted cross-department visibility.
 
     return baseList.filter(order => {
       if (order.status === 'PENDING' && (order.type === 'LOUNGE' || order.type === 'STORE')) {
