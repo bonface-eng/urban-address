@@ -1416,8 +1416,8 @@ function MetricMiniCard({ title, value, sub, icon: Icon, color = "text-zinc-900"
          </div>
          {onClick && <ChevronRight className="w-3.5 h-3.5 text-zinc-200 group-hover:text-primary transition-all" />}
       </div>
-      <h3 className="text-2xl md:text-3xl font-black font-headline tracking-tighter truncate">{value}</h3>
-      <p className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">{sub}</p>
+      <h3 title={String(value)} className="text-xl sm:text-2xl xl:text-[1.65rem] font-black font-headline tracking-tighter leading-tight break-words">{value}</h3>
+      <p title={sub ? String(sub) : undefined} className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 break-words">{sub}</p>
     </Card>
   );
 }
