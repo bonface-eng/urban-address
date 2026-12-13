@@ -24,6 +24,10 @@
     --input: 0 0% 89.8%;
     --ring: 25 100% 50%;
     --radius: 0.75rem;
+    /* Typography (fonts loaded in layout.tsx via next/font).
+       --font-sans: Inter body stack. --font-mono: JetBrains Mono tiny labels. */
+    --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   }
 }
 
@@ -129,11 +133,54 @@
 }
 
 .font-headline {
-  font-family: var(--font-space), sans-serif;
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", var(--font-sans);
 }
 
 .font-sans {
-  font-family: var(--font-inter), sans-serif;
+  font-family: var(--font-sans);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Heading typography: geometric sans, tight leading, slight negative tracking.
+   Sizes stay with the existing utilities (this layer only sets family/leading). */
+@layer base {
+  body {
+    line-height: 1.6;
+  }
+  :is(h1, h2, h3, h4) {
+    font-family: var(--font-jakarta), "Plus Jakarta Sans", var(--font-sans);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Fluid type scale for hero / section headings (sizes only, no colors). */
+.ua-display {
+  font-size: clamp(2.25rem, 6vw, 4.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+.ua-title-lg {
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+.ua-title {
+  font-size: clamp(1.375rem, 3vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+/* Tiny mono label / metadata (uppercase, letter-spaced). */
+.ua-mono-label {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
 }
 
 .shadow-mobile {
@@ -1075,12 +1122,12 @@
 #app-main-content .ua-compact-page:has(.ua-hub-list) > .ua-page-header,
 #app-main-content .ua-compact-page:has(.ua-hub-list) > div:first-child {
   border: 1px solid var(--ua-border);
-  border-radius: .625rem;
+  border-radius: 1.25rem;
   background: #fff;
   padding: 1rem 1.25rem;
 }
 #app-main-content .ua-hub-list .ua-hub-item {
-  border-radius: .625rem !important;
+  border-radius: 1.25rem !important;
   border-color: var(--ua-border) !important;
   padding: 1.25rem !important;
   box-shadow: 0 1px 2px rgb(16 24 40 / 4%) !important;
@@ -1120,7 +1167,7 @@
   }
   #app-main-content .ua-pos-workspace > div:first-child > header {
     border: 1px solid var(--ua-border);
-    border-radius: .625rem !important;
+    border-radius: 1.25rem !important;
     background: #fff;
     padding: 1rem 1.25rem;
     box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
@@ -1136,30 +1183,48 @@
     background-color: #fff;
   }
   #app-main-content .ua-pos-workspace [data-slot="card"] {
-    border-radius: .625rem !important;
+    border-radius: 1.25rem !important;
     border-color: var(--ua-border);
     box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
   }
   #app-main-content .ua-pos-workspace .ua-staff-cart {
-    border-radius: .625rem;
+    border-radius: 1.25rem;
   }
 }
 
 
-/* Keep primary work surfaces close to the compact reference table design.
-   Controls and small status pills retain their own radius. */
+/* Primary work surfaces: large rounded container cards (24-28px radius on
+   desktop, tighter on small screens). Controls and small status pills retain
+   their own radius. Mobile compact rules above keep higher specificity. */
 #app-main-content [data-slot="card"] {
-  border-radius: .625rem !important;
+  border-radius: 1rem !important;
 }
 #app-main-content :is(div, section, article)[class*="rounded-2xl"],
 #app-main-content :is(div, section, article)[class*="rounded-3xl"],
 #app-main-content :is(div, section, article)[class*="rounded-[2rem]"],
 #app-main-content :is(div, section, article)[class*="rounded-[2.5rem]"] {
-  border-radius: .625rem !important;
+  border-radius: 1.25rem !important;
 }
-#app-main-content .ua-compact-page > :is(section, article, div) > [data-slot="card"],
-#app-main-content .ua-compact-page > [data-slot="card"] {
-  border-radius: .625rem !important;
+@media (min-width: 768px) {
+  #app-main-content [data-slot="card"] {
+    border-radius: 1.25rem !important;
+  }
+  #app-main-content :is(div, section, article)[class*="rounded-2xl"],
+  #app-main-content :is(div, section, article)[class*="rounded-3xl"],
+  #app-main-content :is(div, section, article)[class*="rounded-[2rem]"],
+  #app-main-content :is(div, section, article)[class*="rounded-[2.5rem]"] {
+    border-radius: 1.75rem !important;
+  }
+  #app-main-content .ua-compact-page > :is(section, article, div) > [data-slot="card"],
+  #app-main-content .ua-compact-page > [data-slot="card"] {
+    border-radius: 1.25rem !important;
+  }
+}
+@media (max-width: 767px) {
+  #app-main-content .ua-compact-page > :is(section, article, div) > [data-slot="card"],
+  #app-main-content .ua-compact-page > [data-slot="card"] {
+    border-radius: 1rem !important;
+  }
 }
 
 
@@ -1214,5 +1279,202 @@
 @media (max-width: 767px) {
   body:has(#app-main-content) [role="dialog"][aria-labelledby="cookie-consent-title"] {
     bottom: calc(4.25rem + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Shared card system (arcade-style layout, existing color tokens only).
+   Radius / border / spacing / shadow only — no color values are introduced
+   beyond the tokens already used above (--ua-border, --border, --card,
+   --muted, --muted-foreground, --primary).
+   --------------------------------------------------------------------------- */
+@layer components {
+  /* Large rounded container card. */
+  .ua-container-card {
+    border: 1px solid var(--ua-border, hsl(var(--border)));
+    border-radius: 1.75rem;
+    background: hsl(var(--card));
+    box-shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 12px 32px -16px rgb(16 24 40 / 10%);
+  }
+  @media (max-width: 767px) {
+    .ua-container-card { border-radius: 1.25rem; }
+  }
+
+  /* Nested feature card: icon left, title + muted description right. */
+  .ua-feature-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.875rem;
+    padding: 1.125rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 1.125rem;
+    background: hsl(var(--muted));
+    transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+  }
+  .ua-feature-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 12px 24px -12px rgb(16 24 40 / 12%);
+  }
+  @media (min-width: 768px) {
+    .ua-feature-card { padding: 1.25rem; gap: 1rem; border-radius: 1.25rem; }
+  }
+
+  /* Pill chip with check icon. */
+  .ua-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 9999px;
+    background: hsl(var(--card));
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: hsl(var(--foreground));
+  }
+
+  /* Window-chrome header for hero / showcase container cards. */
+  .ua-window-chrome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .ua-window-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex: none;
+  }
+  .ua-window-dots > span {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 9999px;
+  }
+  .ua-window-dots > span:nth-child(1) { background: #ef4444; }
+  .ua-window-dots > span:nth-child(2) { background: #f59e0b; }
+  .ua-window-dots > span:nth-child(3) { background: #22c55e; }
+  .ua-window-label {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    color: hsl(var(--muted-foreground));
+    white-space: nowrap;
+  }
+
+  /* Rounded-square icon button (matches the avatar/header pattern). */
+  .ua-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    flex: none;
+    border: 1px solid hsl(var(--border));
+    border-radius: 1rem;
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out;
+  }
+  .ua-icon-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 8px 20px -10px rgb(16 24 40 / 14%);
+  }
+  .ua-icon-btn:active { transform: translateY(0); }
+  .ua-icon-btn:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  /* Gentle hover lift for cards/buttons (transform + shadow only). */
+  .ua-lift {
+    transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+  }
+  .ua-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 4%), 0 12px 28px -14px rgb(16 24 40 / 14%);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Scroll reveal animations (driven by ScrollReveal + IntersectionObserver).
+   - Only transform/opacity animate; triggered once at ~15% visibility.
+   - Content is hidden ONLY under html.js (set inline in layout.tsx), so no-JS
+     still shows everything. Reduced motion shows content immediately.
+   --------------------------------------------------------------------------- */
+@layer components {
+  .js [data-reveal] {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 600ms ease-out, transform 600ms ease-out;
+    transition-delay: var(--reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+  .js [data-reveal="scale"] {
+    transform: translateY(12px) scale(0.96);
+  }
+  .js [data-reveal].is-revealed {
+    opacity: 1;
+    transform: none;
+  }
+  .js [data-reveal-group] > * {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 600ms ease-out, transform 600ms ease-out;
+  }
+  .js [data-reveal-group].is-revealed > * {
+    opacity: 1;
+    transform: none;
+  }
+  .js [data-reveal-group].is-revealed > *:nth-child(1) { transition-delay: 0ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(2) { transition-delay: 80ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(3) { transition-delay: 160ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(4) { transition-delay: 240ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(5) { transition-delay: 320ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(6) { transition-delay: 400ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(7) { transition-delay: 480ms; }
+  .js [data-reveal-group].is-revealed > *:nth-child(n + 8) { transition-delay: 560ms; }
+}
+
+/* Thin scroll-progress bar (existing primary color, transform only). */
+.ua-scroll-progress {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 3px;
+  background: hsl(var(--primary));
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  z-index: 1100;
+}
+
+/* Header shadow intensifies after a small scroll (see ScrollReveal). */
+header {
+  transition: box-shadow 250ms ease-out;
+}
+html.ua-scrolled header {
+  box-shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 10px 28px -12px rgb(16 24 40 / 16%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .js [data-reveal],
+  .js [data-reveal-group] > * {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .ua-feature-card:hover,
+  .ua-icon-btn:hover,
+  .ua-lift:hover {
+    transform: none;
+  }
+  header {
+    transition: none;
   }
 }
