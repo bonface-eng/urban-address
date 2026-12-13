@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
  * from the database role. Filters: ?action=INVENTORY_DELETE&actor=<id>&from=<ISO>&to=<ISO>
  */
 export async function GET(req: NextRequest) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }

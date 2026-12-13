@@ -50,7 +50,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       (firestoreProfile?.role === 'SUPER_ADMIN' && firestoreProfile.isSuperAdmin === true)
     ),
   [isDisabled, approvalAllowsAccess, isPrimarySuperAdmin, firestoreProfile]);
-  const isAdmin = !isDisabled && approvalAllowsAccess && (isSuperAdmin || firestoreProfile?.role === 'ADMIN');
+  // MANAGER has full admin parity in the UI (app-admin); suspended/disabled
+  // accounts are excluded above via isDisabled. Server endpoints re-verify
+  // the database role on every request regardless of this client flag.
+  const isAdmin = !isDisabled && approvalAllowsAccess && (isSuperAdmin || firestoreProfile?.role === 'ADMIN' || firestoreProfile?.role === 'MANAGER');
 
   // Employee Guard: True if any active staff role is detected or Super Admin
   const isEmployee = useMemo(() =>

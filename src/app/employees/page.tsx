@@ -67,6 +67,7 @@ const UNITS: { label: string; value: BusinessUnit }[] = [
 export default function StaffDirectory() {
   const firestore = useDb();
   const { profile, isSuperAdmin, isPrimarySuperAdmin } = useProfile();
+  const actorIsManager = profile?.role === 'MANAGER';
   const [searchTerm, setSearchTerm] = useState('');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -95,6 +96,8 @@ export default function StaffDirectory() {
   const [mpesaNumber, setMpesaNumber] = useState('');
   const [newPasswordReset, setNewPasswordReset] = useState('');
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  // Manager admin-protection (UI mirror; server enforces the same rule).
+  const managerBlockedFromTarget = actorIsManager && !!selectedUser && (selectedUser.role === 'ADMIN' || selectedUser.role === 'SUPER_ADMIN' || selectedUser.isSuperAdmin === true);
   const [pendingRoleOverrides, setPendingRoleOverrides] = useState<Record<string, UserRole>>({});
 
   const usersQuery = useMemo(() => {
@@ -765,7 +768,7 @@ export default function StaffDirectory() {
                       <SelectValue placeholder="Select Role" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl border border-zinc-200 bg-white shadow-2xl">
-                      {(isSuperAdmin ? [...ALL_STAFF_ROLES, 'CLIENT' as UserRole] : [...ROLES, 'CLIENT' as UserRole]).map((r) => (
+                      {(isSuperAdmin ? [...ALL_STAFF_ROLES, 'CLIENT' as UserRole] : actorIsManager ? [...ROLES.filter((r) => r !== 'ADMIN'), 'CLIENT' as UserRole] : [...ROLES, 'CLIENT' as UserRole]).map((r) => (
                         <SelectItem key={r} value={r} className="text-[10px] font-black uppercase cursor-pointer">
                           {r.replace('_', ' ')}
                         </SelectItem>
@@ -916,7 +919,7 @@ export default function StaffDirectory() {
                       <SelectValue placeholder="Select Role" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl border border-zinc-200 bg-white shadow-2xl">
-                      {(isSuperAdmin ? [...ALL_STAFF_ROLES, 'CLIENT' as UserRole] : [...ROLES, 'CLIENT' as UserRole]).map((r) => (
+                      {(isSuperAdmin ? [...ALL_STAFF_ROLES, 'CLIENT' as UserRole] : actorIsManager ? [...ROLES.filter((r) => r !== 'ADMIN'), 'CLIENT' as UserRole] : [...ROLES, 'CLIENT' as UserRole]).map((r) => (
                         <SelectItem key={r} value={r} className="text-[10px] font-black uppercase cursor-pointer">
                           {r.replace('_', ' ')}
                         </SelectItem>
@@ -1065,7 +1068,7 @@ export default function StaffDirectory() {
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid}
+                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid || managerBlockedFromTarget}
                       onClick={() => void handleToggleDeactivate()}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >
@@ -1082,7 +1085,7 @@ export default function StaffDirectory() {
                     <Button
                       type="button"
                       variant="destructive"
-                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid}
+                      disabled={isSubmitting || selectedUser.uid === PRIMARY_SUPER_ADMIN_ID || selectedUser.uid === profile?.uid || managerBlockedFromTarget}
                       onClick={() => setIsConfirmDeleteOpen(true)}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >

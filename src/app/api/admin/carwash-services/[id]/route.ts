@@ -14,7 +14,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }
@@ -98,7 +98,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }
@@ -123,7 +123,7 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }
@@ -160,7 +160,7 @@ export async function DELETE(
         action: 'SERVICE_DELETE',
         target_type: 'carwash_service',
         target_id: id,
-        snapshot: { row: serviceRow, impact },
+        snapshot: { row: serviceRow, impact, actor_role: caller.role },
       });
       if (logError) {
         return NextResponse.json(

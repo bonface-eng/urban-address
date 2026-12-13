@@ -119,6 +119,24 @@ describe('adminDeleteUser permanent delete', () => {
     expect(state.calls.some(c => c.startsWith('delete:'))).toBe(false);
   });
 
+  it('allows a manager to permanently delete a non-admin staff account', async () => {
+    mockVerifyAdminCaller.mockResolvedValue({ uid: 'mgr-1', email: 'manager@test.com', role: 'MANAGER', isPrimarySuperAdmin: false });
+    const res = await adminDeleteUser('staff-1', { confirmName: 'Casey Cashier', confirmText: 'DELETE', idToken: 'tok' });
+    expect(res.success).toBe(true);
+    expect(deleteUserMock).toHaveBeenCalledWith('staff-1');
+    const logCall = state.calls.indexOf('insert:admin_action_log');
+    expect(logCall).toBeGreaterThan(-1);
+  });
+
+  it('blocks a manager from deleting an administrator account', async () => {
+    mockVerifyAdminCaller.mockResolvedValue({ uid: 'mgr-1', email: 'manager@test.com', role: 'MANAGER', isPrimarySuperAdmin: false });
+    state.profile = { ...state.profile, role: 'ADMIN' };
+    const res = await adminDeleteUser('staff-1', { confirmName: 'Casey Cashier', confirmText: 'DELETE', idToken: 'tok' });
+    expect(res.success).toBe(false);
+    expect(res.message).toContain('Managers cannot delete administrator accounts');
+    expect(deleteUserMock).not.toHaveBeenCalled();
+  });
+
   it('permanently deletes a staff account after logging and nullifying history links', async () => {
     const res = await adminDeleteUser('staff-1', { confirmName: 'Casey Cashier', confirmText: 'DELETE', idToken: 'tok' });
     expect(res.success).toBe(true);
