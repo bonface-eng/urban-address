@@ -1000,15 +1000,20 @@ export async function adminSetStaffActiveStatus(uid: string, disabled: boolean, 
 }
 
 /**
- * Delete user account: performs smart soft-delete if business records exist, otherwise hard-deletes.
+ * Permanently delete a staff account (admin only, verified server-side from
+ * the database role). Financial/history rows referencing the account are
+ * preserved: orders, commissions, jobs and audit rows snapshot names, and
+ * the four CASCADE foreign keys are nulled first (requires the
+ * admin_full_access migration, which makes those columns nullable with
+ * ON DELETE SET NULL). Fails closed if the audit log table is unavailable.
  */
 export async function adminDeleteUser(
   uid: string,
-  optionsOrToken?: string | { confirmEmail?: string; idToken?: string } | null,
+  optionsOrToken?: string | { confirmEmail?: string; confirmName?: string; confirmText?: string; idToken?: string } | null,
   legacyToken?: string
 ): Promise<{ success: boolean; message?: string; mode?: string }> {
   try {
-    const options: { confirmEmail?: string; idToken?: string } =
+    const options: { confirmEmail?: string; confirmName?: string; confirmText?: string; idToken?: string } =
       optionsOrToken != null && typeof optionsOrToken === 'object' ? optionsOrToken : {};
     const idToken: string | undefined =
       typeof optionsOrToken === 'string' ? optionsOrToken : (options.idToken ?? legacyToken);
@@ -1038,51 +1043,86 @@ export async function adminDeleteUser(
       return { success: false, message: 'Confirmation email does not match the target user email.' };
     }
 
+    const targetName = String(existingProfile?.display_name || '').trim();
+    if (options.confirmName && options.confirmName.trim().toLowerCase() !== targetName.toLowerCase()) {
+      return { success: false, message: 'Confirmation name does not match the staff member name.' };
+    }
+    if (options.confirmText && options.confirmText.trim() !== 'DELETE') {
+      return { success: false, message: 'Confirmation text must be DELETE.' };
+    }
+
+    // Never delete the last remaining active administrator.
+    if (existingProfile?.role === 'ADMIN' || existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.is_super_admin) {
+      const { count } = await supaAdmin
+        .from('profiles')
+        .select('*', { count: 'exact', head: true })
+        .in('role', ['ADMIN', 'SUPER_ADMIN'])
+        .neq('id', supaId)
+        .eq('status', 'active');
+      if (!count || count <= 0) {
+        return { success: false, message: 'Operation refused: The system must retain at least one active administrator.' };
+      }
+    }
+
     if (!existingProfile) {
       return { success: false, message: 'The account profile could not be verified. No identity or related records were changed.' };
     }
 
-    // Always archive accounts. The former business-record probe referenced the
-    // nonexistent orders.user_id column and ignored query errors, which could
-    // route cashiers with orders into a destructive Auth/Profile hard delete.
-    // Keep the original profile, role, branch/unit assignments, PIN/device
-    // associations, admins row, and all business history for safe recovery.
-    const now = new Date().toISOString();
-    const { data: archivedProfile, error: archiveError } = await supaAdmin
-      .from('profiles')
-      .update({
-        status: 'deleted',
-        disabled: true,
-        deleted_at: now,
-        updated_by: caller.uid,
-        updated_at_ms: Date.now(),
-      })
-      .eq('id', supaId)
-      .select('id')
-      .maybeSingle();
-    if (archiveError) return { success: false, message: archiveError.message };
-    if (!archivedProfile) {
-      return { success: false, message: 'The account profile was not archived. No Auth user or related records were removed.' };
+    // Trace first (fail closed): a snapshot of the profile being deleted.
+    const { error: logError } = await supaAdmin.from('admin_action_log').insert({
+      actor_id: caller.uid,
+      actor_email: caller.email,
+      action: 'STAFF_DELETE',
+      target_type: 'profile',
+      target_id: supaId,
+      snapshot: { row: existingProfile, name: targetName, email: targetEmail, role: existingProfile?.role },
+    });
+    if (logError) {
+      return { success: false, message: 'Admin action log unavailable. Apply the admin_full_access migration before permanently deleting staff. No changes were made.' };
     }
 
-    const { error: banError } = await supaAdmin.auth.admin.updateUserById(supaId, { ban_duration: '876000h' });
+    // Preserve history behind the four CASCADE foreign keys by nulling
+    // user_id first (requires the migration's SET NULL + nullable change;
+    // if any row still has a non-nullable user_id this fails closed here,
+    // before anything destructive happens).
+    for (const table of ['user_held_bills', 'user_fleet', 'user_ai_chats', 'user_memories']) {
+      const { error: nullifyError } = await supaAdmin.from(table).update({ user_id: null }).eq('user_id', supaId);
+      if (nullifyError) {
+        return { success: false, message: `Could not preserve ${table} history (${nullifyError.message}). Apply the admin_full_access migration first. No account was deleted.` };
+      }
+    }
+
+    // Revoke terminal/PIN associations and the admins whitelist row.
+    await supaAdmin.from('staff_pins').delete().eq('uid', supaId);
+    await supaAdmin.from('terminal_device_staff').delete().eq('uid', supaId);
+    if (targetEmail) {
+      await supaAdmin.from('admins').delete().ilike('email', targetEmail);
+    }
+
+    const { error: authDeleteError } = await supaAdmin.auth.admin.deleteUser(supaId);
+    if (authDeleteError) {
+      return { success: false, message: `Auth user could not be deleted (${authDeleteError.message}). The profile was left intact; review before retrying.` };
+    }
+
+    const { error: profileDeleteError } = await supaAdmin.from('profiles').delete().eq('id', supaId);
+    if (profileDeleteError) {
+      return { success: false, message: `Profile could not be deleted (${profileDeleteError.message}). The Auth user is already gone — manual review required.` };
+    }
 
     try {
       await getDbAdmin().collection('audit_logs').add({
-        action: 'USER_SOFT_DELETED',
+        action: 'USER_PERMANENTLY_DELETED',
         userId: caller.uid,
-        details: `Archived user account ${targetEmail}; Auth/profile and staff associations retained.${banError ? ' Auth ban update failed; manual review required.' : ''}`,
+        details: `Permanently deleted staff account ${targetEmail} (${targetName}); history snapshots retained.`,
         timestamp: Date.now(),
-        severity: 'WARNING',
+        severity: 'CRITICAL',
       });
     } catch {}
 
     return {
       success: true,
-      mode: 'soft-deleted',
-      message: banError
-        ? 'The profile is archived and staff access is blocked by account status, but the Auth ban could not be confirmed. Review the account session before reactivation.'
-        : 'The account is archived and blocked from sign-in. The original profile, assignments, PIN/device links, and history remain available for recovery.',
+      mode: 'hard-deleted',
+      message: `The account for ${targetName || targetEmail} was permanently deleted. Orders, commissions, jobs and other history snapshots were preserved.`,
     };
   } catch (error: any) {
     return { success: false, message: mapAdminAuthError(error) };

@@ -75,7 +75,8 @@ export default function StaffDirectory() {
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [suspendReason, setSuspendReason] = useState<string>('');
-  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState<string>('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState<string>('');
+  const [deleteConfirmName, setDeleteConfirmName] = useState<string>('');
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState<boolean>(false);
 
   // Pagination State
@@ -133,10 +134,13 @@ export default function StaffDirectory() {
       const matchesRole =
         roleFilter === 'ALL' ||
         (roleFilter === 'SUPER_ADMIN' ? (s.isSuperAdmin || s.role === 'SUPER_ADMIN') : s.role === roleFilter);
-      const isSuspended = s.status === 'suspended' || s.disabled === true;
+      const isArchived = s.status === 'deleted' || s.status === 'deactivated';
+      const isSuspended = !isArchived && (s.status === 'suspended' || s.disabled === true);
       const matchesStatus =
-        statusFilter === 'ALL' ||
-        (statusFilter === 'SUSPENDED' ? isSuspended : !isSuspended);
+        statusFilter === 'ALL' ? !isArchived :
+        statusFilter === 'ARCHIVED' ? isArchived :
+        statusFilter === 'SUSPENDED' ? isSuspended :
+        !isSuspended && !isArchived;
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [staffList, clientList, searchTerm, activeTab, roleFilter, statusFilter]);
@@ -301,24 +305,28 @@ export default function StaffDirectory() {
 
   const handleDeleteStaff = async () => {
     if (!selectedUser || isSubmitting) return;
-    if (deleteConfirmEmail.trim().toLowerCase() !== selectedUser.email.toLowerCase()) {
-      toast({ variant: 'destructive', title: 'Confirmation Mismatch', description: 'Type the exact email address to confirm archiving.' });
+    if (deleteConfirmText.trim() !== 'DELETE' || deleteConfirmName.trim().toLowerCase() !== String(selectedUser.displayName || '').trim().toLowerCase()) {
+      toast({ variant: 'destructive', title: 'Confirmation Mismatch', description: 'Type DELETE and the staff member name exactly to confirm permanent deletion.' });
       return;
     }
     setIsSubmitting(true);
     try {
       const idToken = await getAuth().currentUser?.getIdToken();
-      const res = await adminDeleteUser(selectedUser.uid, { confirmEmail: deleteConfirmEmail.trim().toLowerCase(), idToken });
+      const res = await adminDeleteUser(selectedUser.uid, {
+        confirmName: deleteConfirmName.trim(),
+        confirmText: deleteConfirmText.trim(),
+        idToken,
+      });
       if (!res.success) throw new Error(res.message);
       setIsEditOpen(false);
       setIsConfirmDeleteOpen(false);
       resetForm();
-      toast({ 
-        title: 'Account Archived',
-        description: res.message || `${selectedUser.displayName}'s account was archived; its records were retained.`,
+      toast({
+        title: 'Account Permanently Deleted',
+        description: res.message || `${selectedUser.displayName}'s account was permanently deleted; history snapshots were retained.`,
       });
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Archive Failed', description: err.message });
+      toast({ variant: 'destructive', title: 'Delete Failed', description: err.message });
     } finally {
       setIsSubmitting(false);
     }
@@ -336,7 +344,8 @@ export default function StaffDirectory() {
     setMpesaNumber(user.mpesaNumber || '');
     setNewPasswordReset('');
     setSuspendReason(user.suspendedReason || '');
-    setDeleteConfirmEmail('');
+    setDeleteConfirmText('');
+    setDeleteConfirmName('');
     setIsConfirmDeleteOpen(false);
     setIsEditOpen(true);
   };
@@ -353,7 +362,8 @@ export default function StaffDirectory() {
     setMpesaNumber('');
     setNewPasswordReset('');
     setSuspendReason('');
-    setDeleteConfirmEmail('');
+    setDeleteConfirmText('');
+    setDeleteConfirmName('');
     setIsConfirmDeleteOpen(false);
     setSelectedUser(null);
   };
@@ -370,7 +380,8 @@ export default function StaffDirectory() {
             </div>
           ) : (
             list.map((user) => {
-              const isSuspended = user.status === 'suspended' || user.disabled === true;
+              const isArchived = user.status === 'deleted' || user.status === 'deactivated';
+              const isSuspended = !isArchived && (user.status === 'suspended' || user.disabled === true);
               const isSuper = user.uid === PRIMARY_SUPER_ADMIN_ID || user.isSuperAdmin || user.role === 'SUPER_ADMIN';
               const isAdmin = isSuper || user.role === 'ADMIN';
               return (
@@ -413,6 +424,11 @@ export default function StaffDirectory() {
                             ACTIVE
                           </Badge>
                         )}
+                        {isArchived && (
+                          <Badge className="bg-zinc-200 text-zinc-700 border-zinc-300 text-[8px] font-black uppercase">
+                            ARCHIVED (LEGACY)
+                          </Badge>
+                        )}
                         {user.hasPin && (
                           <Badge variant="secondary" className="text-[9px] font-bold uppercase">
                             PIN Set
@@ -451,7 +467,8 @@ export default function StaffDirectory() {
             </TableHeader>
             <TableBody>
               {list.map((user) => {
-                const isSuspended = user.status === 'suspended' || user.disabled === true;
+                const isArchived = user.status === 'deleted' || user.status === 'deactivated';
+                const isSuspended = !isArchived && (user.status === 'suspended' || user.disabled === true);
                 const isSuper = user.uid === PRIMARY_SUPER_ADMIN_ID || user.isSuperAdmin || user.role === 'SUPER_ADMIN';
                 const isAdmin = isSuper || user.role === 'ADMIN';
                 return (
@@ -499,6 +516,11 @@ export default function StaffDirectory() {
                         ) : (
                           <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 text-[8px] font-black uppercase">
                             ACTIVE
+                          </Badge>
+                        )}
+                        {isArchived && (
+                          <Badge className="bg-zinc-200 text-zinc-700 border-zinc-300 text-[8px] font-black uppercase">
+                            ARCHIVED (LEGACY)
                           </Badge>
                         )}
                         {user.hasPin && (
@@ -652,6 +674,7 @@ export default function StaffDirectory() {
                   <SelectItem value="ALL" className="text-[10px] font-black uppercase">All Status</SelectItem>
                   <SelectItem value="ACTIVE" className="text-[10px] font-black uppercase">Active</SelectItem>
                   <SelectItem value="SUSPENDED" className="text-[10px] font-black uppercase">Suspended</SelectItem>
+                  <SelectItem value="ARCHIVED" className="text-[10px] font-black uppercase">Archived (legacy)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1063,7 +1086,7 @@ export default function StaffDirectory() {
                       onClick={() => setIsConfirmDeleteOpen(true)}
                       className="flex-1 h-11 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2"
                     >
-                      <Trash2 className="w-4 h-4" /> Archive Account
+                      <Trash2 className="w-4 h-4" /> Permanent Delete
                     </Button>
                   </div>
                 </div>
@@ -1072,19 +1095,30 @@ export default function StaffDirectory() {
                 {isConfirmDeleteOpen && (
                   <div className="p-4 rounded-xl border border-red-200 bg-red-50/50 space-y-3">
                     <p className="text-xs font-bold text-red-900">
-                      Confirm Archive of {selectedUser.displayName} ({selectedUser.email})
+                      Confirm Permanent Delete of {selectedUser.displayName} ({selectedUser.email})
                     </p>
                     <p className="text-[11px] text-red-700">
-                      This blocks account access while retaining the original Auth user, profile, branch/unit assignments, PIN/device links, and business history for recovery.
+                      This is irreversible: the Auth user and profile are permanently deleted. Orders, commissions, car wash jobs and other history keep their name snapshots and are never deleted. The deletion is recorded in the admin action log.
                     </p>
                     <div className="space-y-1">
                       <Label className="text-[9px] font-black uppercase text-red-800">
-                        Type &quot;{selectedUser.email}&quot; to confirm archiving:
+                        Type &quot;DELETE&quot; to confirm:
                       </Label>
                       <Input
-                        value={deleteConfirmEmail}
-                        onChange={(e) => setDeleteConfirmEmail(e.target.value)}
-                        placeholder={selectedUser.email}
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder="DELETE"
+                        className="h-10 bg-white border-red-300 rounded-lg text-xs font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[9px] font-black uppercase text-red-800">
+                        Type &quot;{selectedUser.displayName}&quot;:
+                      </Label>
+                      <Input
+                        value={deleteConfirmName}
+                        onChange={(e) => setDeleteConfirmName(e.target.value)}
+                        placeholder={selectedUser.displayName}
                         className="h-10 bg-white border-red-300 rounded-lg text-xs font-bold"
                       />
                     </div>
@@ -1092,19 +1126,20 @@ export default function StaffDirectory() {
                       <Button
                         type="button"
                         variant="destructive"
-                        disabled={isSubmitting || deleteConfirmEmail.trim().toLowerCase() !== selectedUser.email.toLowerCase()}
+                        disabled={isSubmitting || deleteConfirmText.trim() !== 'DELETE' || deleteConfirmName.trim().toLowerCase() !== String(selectedUser.displayName || '').trim().toLowerCase()}
                         onClick={() => void handleDeleteStaff()}
                         className="h-10 text-[10px] font-black uppercase rounded-lg"
                       >
                         {isSubmitting ? <RefreshCcw className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
-                        Confirm Archive
+                        Permanently Delete
                       </Button>
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() => {
                           setIsConfirmDeleteOpen(false);
-                          setDeleteConfirmEmail('');
+                          setDeleteConfirmText('');
+                          setDeleteConfirmName('');
                         }}
                         className="h-10 text-[10px] font-bold uppercase rounded-lg"
                       >
