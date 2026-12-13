@@ -9,6 +9,7 @@ import { CartProvider } from "@/hooks/use-cart";
 import { TerminalProvider } from "@/hooks/use-terminal";
 import { KeyboardCommands } from "@/components/shared/keyboard-commands";
 import { CookieConsent } from "@/components/shared/cookie-consent";
+import { ScrollReveal } from "@/components/shared/scroll-reveal";
 import { PWAPrompt } from "@/components/shared/pwa-prompt";
 
 // Body font (unchanged). Headings use Plus Jakarta Sans and tiny labels use
@@ -162,6 +163,7 @@ export default function RootLayout({
           <ProfileProvider>
             <TerminalProvider>
               <CartProvider>
+                <ScrollReveal />
                 <AppShell>
                   {children}
                   <KeyboardCommands />

@@ -217,7 +217,7 @@ export default function RootLandingPage() {
             ))}
 
             <div className="relative z-20 mx-auto flex h-full max-w-7xl items-center px-5 pb-20 pt-12 sm:px-8 lg:px-12">
-              <div className="max-w-2xl">
+              <div className="max-w-2xl" data-reveal-group>
                 {user && profile && (
                   <div className="mb-7 inline-flex max-w-full items-center gap-3">
                     <span aria-hidden="true" className="h-10 w-1 shrink-0 bg-primary" />
@@ -273,7 +273,7 @@ export default function RootLandingPage() {
         </section>
 
         <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
-          <div className="mb-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div data-reveal className="mb-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">One destination. Three experiences.</p>
               <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-none tracking-[-.06em] text-zinc-900 sm:text-5xl">Discover <span className="text-primary">Urban.</span></h2>
@@ -282,7 +282,7 @@ export default function RootLandingPage() {
             <span className="text-[9px] font-bold uppercase tracking-[.18em] text-zinc-400">Explore our departments</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3" data-reveal-group>
             {departments.map((department) => (
               <Link key={department.id} href={department.href} className={`group relative min-h-[230px] overflow-hidden rounded-[1.25rem] bg-[#F4F0E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:min-h-[330px] ${department.id === 'carwash' ? 'col-span-2 md:col-span-1' : ''}`}>
                 <Image src={department.image} alt={department.title} fill className="object-cover transition duration-700 group-hover:scale-[1.045]" sizes="(max-width: 768px) 100vw, 33vw" />
@@ -300,7 +300,7 @@ export default function RootLandingPage() {
 
         <section className="bg-[#F8F6F2]">
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
-            <div className="mb-12 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+            <div data-reveal className="mb-12 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">The Urban marketplace</p>
                 <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-none tracking-[-.06em] text-zinc-900 sm:text-5xl">A better way to <span className="text-primary">shop.</span></h2>
@@ -315,7 +315,7 @@ export default function RootLandingPage() {
                 <p className="text-[9px] font-black uppercase tracking-[.2em]">Loading featured catalogue</p>
               </div>
             ) : (
-              <div className="space-y-14">
+              <div className="space-y-14" data-reveal>
                 {inventoryError && (
                   <div className="flex flex-col gap-3 rounded-lg border border-orange-200 bg-orange-50 px-5 py-4 text-sm text-orange-900 sm:flex-row sm:items-center sm:justify-between" role="status">
                     <span>Some featured items could not be loaded. You can still browse each department.</span>
@@ -377,7 +377,7 @@ export default function RootLandingPage() {
         </section>
 
         <section className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1.05fr_.95fr] md:items-center lg:px-12 lg:py-24">
-          <div>
+          <div data-reveal>
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">The complete experience</p>
             <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-[.98] tracking-[-.06em] text-zinc-900 sm:text-5xl">Make every stop <span className="text-primary">worthwhile.</span></h2>
             <p className="mt-5 max-w-lg text-sm leading-7 text-zinc-500">From professional vehicle care to a comfortable place to relax, Urban Auto Express brings useful services and thoughtful hospitality together.</p>
@@ -390,7 +390,7 @@ export default function RootLandingPage() {
               <Link href="/client/carwash">Plan your visit</Link>
             </Button>
           </div>
-          <div className="ua-container-card overflow-hidden bg-[#F1EDE6]">
+          <div className="ua-container-card overflow-hidden bg-[#F1EDE6]" data-reveal="scale">
             <div className="ua-window-chrome bg-white" aria-hidden="true">
               <span className="ua-window-dots"><span /><span /><span /></span>
               <span className="ua-window-label">Urban Express · Nakuru</span>
