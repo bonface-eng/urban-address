@@ -326,29 +326,56 @@ export default function AdminCarWashServicesPage() {
     }
   };
 
-  const handleDelete = async (service: CarWashService) => {
+  const [deleteTarget, setDeleteTarget] = useState<CarWashService | null>(null);
+  const [deleteImpact, setDeleteImpact] = useState<any>(null);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const openDelete = async (service: CarWashService) => {
+    setDeleteTarget(service);
+    setDeleteConfirmName('');
+    setDeleteError('');
+    setDeleteImpact(null);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch(`/api/admin/carwash-services/${encodeURIComponent(service.id)}`, {
+      const res = await fetch(`/api/admin/carwash-services/${encodeURIComponent(service.id)}`, { headers });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'Failed to load delete impact.');
+      setDeleteImpact(result.impact);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to load delete impact.');
+    }
+  };
+
+  const confirmPermanentDelete = async () => {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/carwash-services/${encodeURIComponent(deleteTarget.id)}`, {
         method: 'DELETE',
-        headers,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmName: deleteConfirmName.trim() }),
       });
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(result.error || 'Failed to remove service.');
-      }
+      if (!res.ok) throw new Error(result.error || 'Failed to remove service.');
       toast({
-        title: result.deactivated ? 'Service deactivated' : 'Service deleted',
-        description: result.message || `${service.name} removed.`,
+        title: 'Service permanently deleted',
+        description: `${deleteTarget.name} removed. Past sales and commission history snapshots were preserved.`,
       });
+      setDeleteTarget(null);
       await loadServices();
     } catch (err) {
-      toast({
-        variant: 'destructive',
-        title: 'Delete failed',
-        description: err instanceof Error ? err.message : 'Unable to remove service.',
-      });
+      setDeleteError(err instanceof Error ? err.message : 'Unable to remove service.');
+    } finally {
+      setDeleteBusy(false);
     }
+  };
+
+  const handleDelete = async (service: CarWashService) => {
+    await openDelete(service);
   };
 
   if (profileLoading) {
@@ -386,6 +413,59 @@ export default function AdminCarWashServicesPage() {
           Add Service
         </Button>
       </div>
+
+      {deleteTarget && (
+        <div className="p-4 rounded-xl border border-red-200 bg-red-50/50 space-y-3" role="alertdialog" aria-label="Confirm permanent delete service">
+          <p className="text-xs font-bold text-red-900">
+            Permanently delete &quot;{deleteTarget.name}&quot;? This cannot be undone.
+          </p>
+          <p className="text-[11px] text-red-700">
+            Past sales and commission history keep their name/price snapshots and are never deleted. This deletion is recorded in the admin action log.
+          </p>
+          {deleteImpact ? (
+            <ul className="text-[11px] text-red-800 space-y-0.5">
+              <li>Order headers referencing this service: {deleteImpact.orderHeaders}</li>
+              <li>Commission ledger entries: {deleteImpact.ledgerEntries}</li>
+            </ul>
+          ) : (
+            <p className="text-[11px] text-red-700">Loading impact summary…</p>
+          )}
+          {deleteError && <p className="text-[11px] font-bold text-red-700">{deleteError}</p>}
+          <div className="space-y-1">
+            <Label className="text-[9px] font-black uppercase text-red-800">
+              Type &quot;{deleteTarget.name}&quot; to confirm:
+            </Label>
+            <Input
+              value={deleteConfirmName}
+              onChange={(e) => setDeleteConfirmName(e.target.value)}
+              placeholder={deleteTarget.name}
+              className="h-10 bg-white border-red-300 rounded-lg text-xs font-bold max-w-sm"
+              autoFocus
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteBusy || deleteConfirmName.trim().toLowerCase() !== String(deleteTarget.name || '').trim().toLowerCase()}
+              onClick={() => void confirmPermanentDelete()}
+              className="h-10 text-[10px] font-black uppercase rounded-lg"
+            >
+              {deleteBusy && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
+              Permanently delete
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleteBusy}
+              onClick={() => { setDeleteTarget(null); setDeleteConfirmName(''); setDeleteError(''); }}
+              className="h-10 text-[10px] font-bold uppercase rounded-lg"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Card className="border-zinc-100">
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
