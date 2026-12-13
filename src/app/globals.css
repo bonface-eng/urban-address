@@ -1115,12 +1115,12 @@
 #app-main-content .ua-compact-page:has(.ua-hub-list) > .ua-page-header,
 #app-main-content .ua-compact-page:has(.ua-hub-list) > div:first-child {
   border: 1px solid var(--ua-border);
-  border-radius: .625rem;
+  border-radius: .75rem;
   background: #fff;
   padding: 1rem 1.25rem;
 }
 #app-main-content .ua-hub-list .ua-hub-item {
-  border-radius: .625rem !important;
+  border-radius: .75rem !important;
   border-color: var(--ua-border) !important;
   padding: 1.25rem !important;
   box-shadow: 0 1px 2px rgb(16 24 40 / 4%) !important;
@@ -1160,7 +1160,7 @@
   }
   #app-main-content .ua-pos-workspace > div:first-child > header {
     border: 1px solid var(--ua-border);
-    border-radius: .625rem !important;
+    border-radius: .75rem !important;
     background: #fff;
     padding: 1rem 1.25rem;
     box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
@@ -1176,30 +1176,30 @@
     background-color: #fff;
   }
   #app-main-content .ua-pos-workspace [data-slot="card"] {
-    border-radius: .625rem !important;
+    border-radius: .75rem !important;
     border-color: var(--ua-border);
     box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
   }
   #app-main-content .ua-pos-workspace .ua-staff-cart {
-    border-radius: .625rem;
+    border-radius: .75rem;
   }
 }
 
 
-/* Keep primary work surfaces close to the compact reference table design.
-   Controls and small status pills retain their own radius. */
+/* Card system radii: cards 12px, group panels 16px. Controls and small
+   status pills retain their own radius. */
 #app-main-content [data-slot="card"] {
-  border-radius: .625rem !important;
+  border-radius: .75rem !important;
 }
 #app-main-content :is(div, section, article)[class*="rounded-2xl"],
 #app-main-content :is(div, section, article)[class*="rounded-3xl"],
 #app-main-content :is(div, section, article)[class*="rounded-[2rem]"],
 #app-main-content :is(div, section, article)[class*="rounded-[2.5rem]"] {
-  border-radius: .625rem !important;
+  border-radius: 1rem !important;
 }
 #app-main-content .ua-compact-page > :is(section, article, div) > [data-slot="card"],
 #app-main-content .ua-compact-page > [data-slot="card"] {
-  border-radius: .625rem !important;
+  border-radius: .75rem !important;
 }
 
 
