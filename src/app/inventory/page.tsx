@@ -91,6 +91,7 @@ import { refreshProductCatalogueCache } from '@/lib/actions';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { calculateActualStockValue } from '@/lib/inventory-valuation';
+import { can } from '@/lib/permissions';
 import { getStoreProductImage } from '@/lib/store-product-images';
 import { getLoungeProductImage } from '@/lib/lounge-product-images';
 import Link from 'next/link';
@@ -109,7 +110,8 @@ type SortOption = 'name_asc' | 'name_desc' | 'price_desc' | 'price_asc' | 'stock
 
 export default function InventoryCatalogue() {
   const firestore = useDb();
-  const { profile, isSuperAdmin } = useProfile();
+  const { profile, isSuperAdmin, role } = useProfile();
+  const canDeleteProduct = can(role, 'inventory.delete');
   
   const [mounted, setMounted] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -905,6 +907,75 @@ export default function InventoryCatalogue() {
     else setSelectedItemIds(paginatedInventory.map(i => i.id!).filter(Boolean));
   };
 
+  // Admin permanent delete (server-verified via /api/admin/inventory/[id]).
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [deleteImpact, setDeleteImpact] = useState<any>(null);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const openDelete = async (item: Product) => {
+    setDeleteTarget(item);
+    setBulkDeleteOpen(false);
+    setDeleteConfirmName('');
+    setDeleteError('');
+    setDeleteImpact(null);
+    try {
+      const idToken = await getAuth().currentUser?.getIdToken();
+      const res = await fetch(`/api/admin/inventory/${item.id}`, {
+        headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || 'Failed to load delete impact summary.');
+      setDeleteImpact(body.impact);
+    } catch (err: any) {
+      setDeleteError(err.message);
+    }
+  };
+
+  const closeDelete = () => {
+    setDeleteTarget(null);
+    setBulkDeleteOpen(false);
+    setDeleteConfirmName('');
+    setDeleteError('');
+    setDeleteImpact(null);
+  };
+
+  const confirmDeleteProducts = async () => {
+    if (deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      const idToken = await getAuth().currentUser?.getIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const ids = bulkDeleteOpen ? [...selectedItemIds] : (deleteTarget?.id ? [deleteTarget.id] : []);
+      const confirmName = bulkDeleteOpen ? 'DELETE' : deleteConfirmName.trim();
+      let deletedCount = 0;
+      for (const productId of ids) {
+        const res = await fetch(`/api/admin/inventory/${productId}`, {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({ confirmName }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(body?.error || 'Delete failed.');
+        deletedCount += 1;
+      }
+      setSelectedItemIds(prev => prev.filter(id => !ids.includes(id)));
+      closeDelete();
+      toast({
+        title: deletedCount === 1 ? 'Product deleted' : `${deletedCount} products deleted`,
+        description: 'Deletion was recorded in the admin action log. Financial history snapshots were preserved.',
+      });
+    } catch (err: any) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   if (!mounted) return null;
 
   if (!activeWorkflow) {
@@ -964,6 +1035,71 @@ export default function InventoryCatalogue() {
              onClick={handlePrintOutOfStock} 
            />
         </div>
+
+        {canDeleteProduct && selectedItemIds.length > 0 && !deleteTarget && !bulkDeleteOpen && (
+          <div className="flex flex-wrap items-center gap-3 px-2 mb-4">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{selectedItemIds.length} selected</span>
+            <Button type="button" variant="destructive" onClick={() => { setBulkDeleteOpen(true); setDeleteConfirmName(''); setDeleteError(''); }} className="h-10 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest gap-2">
+              <Trash2 className="w-4 h-4" /> Delete selected
+            </Button>
+          </div>
+        )}
+
+        {(deleteTarget || bulkDeleteOpen) && (
+          <div className="p-4 rounded-xl border border-red-200 bg-red-50/50 space-y-3 mb-4" role="alertdialog" aria-label="Confirm permanent delete">
+            <p className="text-xs font-bold text-red-900">
+              {bulkDeleteOpen
+                ? `Permanently delete ${selectedItemIds.length} selected products? This cannot be undone.`
+                : `Permanently delete "${deleteTarget?.name}"? This cannot be undone.`}
+            </p>
+            <p className="text-[11px] text-red-700">
+              Financial history (orders, order lines, commissions, payments) is never deleted — order snapshots keep the product name and price. This deletion is recorded in the admin action log with a snapshot of the product row.
+            </p>
+            {!bulkDeleteOpen && (
+              deleteImpact ? (
+                <ul className="text-[11px] text-red-800 space-y-0.5">
+                  <li>Order headers referencing this product: {deleteImpact.orderHeaders}</li>
+                  <li>Order lines: {deleteImpact.orderItemRows}</li>
+                  <li>Stock movements: {deleteImpact.stockChanges}</li>
+                  <li>Commission ledger entries: {deleteImpact.ledgerEntries}</li>
+                  <li>Price history entries: {deleteImpact.priceHistory}</li>
+                </ul>
+              ) : (
+                <p className="text-[11px] text-red-700">Loading impact summary…</p>
+              )
+            )}
+            {deleteError && <p className="text-[11px] font-bold text-red-700">{deleteError}</p>}
+            <div className="space-y-1">
+              <Label className="text-[9px] font-black uppercase text-red-800">
+                {bulkDeleteOpen ? 'Type "DELETE" to confirm:' : `Type "${deleteTarget?.name}" to confirm:`}
+              </Label>
+              <Input
+                value={deleteConfirmName}
+                onChange={(e) => setDeleteConfirmName(e.target.value)}
+                placeholder={bulkDeleteOpen ? 'DELETE' : deleteTarget?.name}
+                className="h-10 bg-white border-red-300 rounded-lg text-xs font-bold max-w-sm"
+                autoFocus
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteBusy || (bulkDeleteOpen
+                  ? deleteConfirmName.trim() !== 'DELETE'
+                  : !deleteTarget || deleteConfirmName.trim().toLowerCase() !== String(deleteTarget.name || '').trim().toLowerCase())}
+                onClick={() => void confirmDeleteProducts()}
+                className="h-10 text-[10px] font-black uppercase rounded-lg"
+              >
+                {deleteBusy && <RefreshCcw className="w-3.5 h-3.5 animate-spin mr-1" />}
+                Permanently delete
+              </Button>
+              <Button type="button" variant="outline" disabled={deleteBusy} onClick={closeDelete} className="h-10 text-[10px] font-bold uppercase rounded-lg">
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
 
         <div className="ua-inventory-toolbar flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white p-4 rounded-[2rem] shadow-sm border border-zinc-100 mb-4">
           <div className="flex flex-col sm:flex-row items-center gap-3 flex-1">
@@ -1218,6 +1354,9 @@ export default function InventoryCatalogue() {
                           <Button onClick={() => openDetails(item)} variant="ghost" size="icon" className="h-8 w-8 text-zinc-400 hover:text-primary"><Info className="w-4 h-4" /></Button>
                           <Button onClick={() => openEdit(item)} variant="ghost" size="icon" className="h-8 w-8 text-zinc-400 hover:text-zinc-900"><Edit2 className="w-4 h-4" /></Button>
                           <Button onClick={() => handleToggleArchive(item)} variant="ghost" size="icon" className={cn("h-8 w-8", item.archived ? "text-emerald-500" : "text-zinc-200")}><Archive className="w-4 h-4" /></Button>
+                          {canDeleteProduct && (
+                            <Button onClick={() => void openDelete(item)} variant="ghost" size="icon" aria-label={`Permanently delete ${item.name}`} className="h-8 w-8 text-zinc-200 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-4 h-4" /></Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
