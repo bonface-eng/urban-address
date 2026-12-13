@@ -11,8 +11,9 @@ describe('Primary Super Admin identity and role routing', () => {
     expect(getRoleHomeRoute({ role: 'CLIENT', email: 'gackstoneb@gmail.com' })).toBe('/');
   });
 
-  it('keeps the regular Admin role out of the unrestricted Super Admin route set', () => {
-    expect(getRoleBaselinePaths('ADMIN')).toContain('/employees');
-    expect(getRoleBaselinePaths('ADMIN')).not.toContain('*');
+  it('gives the regular Admin role full route access (admin full control)', () => {
+    expect(getRoleBaselinePaths('ADMIN')).toContain('*');
+    expect(getRoleBaselinePaths('MANAGER')).not.toContain('*');
+    expect(getRoleBaselinePaths('CASHIER')).not.toContain('*');
   });
 });

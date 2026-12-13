@@ -55,11 +55,10 @@ export function getRoleBaselinePaths(
 
   switch (upperRole) {
     case 'ADMIN':
-      return [
-        '/dashboard', '/settings', '/lounge', '/store', '/carwash/pos', '/carwash',
-        '/inventory', '/sales-history', '/customers', '/finance', '/reports',
-        '/employees', '/suppliers', '/attendants', '/kds',
-      ];
+      // Full control: ADMIN sees every section across all units (see
+      // lib/permissions.ts). Server-side endpoints still verify the role
+      // from the database on every request.
+      return ['*'];
     case 'MANAGER':
     case 'SUPERVISOR':
       return [
