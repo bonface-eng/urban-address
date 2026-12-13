@@ -148,12 +148,22 @@
    Sizes stay with the existing utilities (this layer only sets family/leading). */
 @layer base {
   body {
+    font-family: var(--font-sans);
     line-height: 1.6;
   }
   :is(h1, h2, h3, h4) {
     font-family: var(--font-jakarta), "Plus Jakarta Sans", var(--font-sans);
     line-height: 1.15;
     letter-spacing: -0.02em;
+  }
+  /* Form controls, tables and embedded widgets inherit the body sans
+     instead of any browser/widget default font. */
+  button,
+  input,
+  select,
+  textarea,
+  table {
+    font-family: inherit;
   }
 }
 
