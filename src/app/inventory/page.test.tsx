@@ -95,4 +95,21 @@ describe('Master Catalog Operations', () => {
     await waitFor(() => expect(mockRecoveryRpc).toHaveBeenCalledWith('restore_store_inventory_20261206'));
     expect(screen.queryByRole('button', { name: 'Restore 1 Store stocktake products' })).not.toBeInTheDocument();
   });
+
+  it('shows Actual Stock Value at cost and flags items missing a cost price', () => {
+    mockUseCollection.mockReturnValue({
+      data: [
+        { id: 'a', name: 'Costed Widget', unit: 'STORE', category: 'Other', price: 200, costPrice: 100, stockLevel: 5, minStock: 1 },
+        { id: 'b', name: 'Uncosted Widget', unit: 'STORE', category: 'Other', price: 300, stockLevel: 2, minStock: 1 },
+      ],
+      loading: false,
+    });
+
+    render(<InventoryCatalogue />);
+
+    expect(screen.getByText(/Actual Stock Value/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/KES 500/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 items missing cost/i)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Actual stock value at cost price, KES 500/i })).toBeInTheDocument();
+  });
 });
