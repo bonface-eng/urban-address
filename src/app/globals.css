@@ -148,22 +148,12 @@
    Sizes stay with the existing utilities (this layer only sets family/leading). */
 @layer base {
   body {
-    font-family: var(--font-sans);
     line-height: 1.6;
   }
   :is(h1, h2, h3, h4) {
     font-family: var(--font-jakarta), "Plus Jakarta Sans", var(--font-sans);
     line-height: 1.15;
     letter-spacing: -0.02em;
-  }
-  /* Form controls, tables and embedded widgets inherit the body sans
-     instead of any browser/widget default font. */
-  button,
-  input,
-  select,
-  textarea,
-  table {
-    font-family: inherit;
   }
 }
 
@@ -1470,15 +1460,6 @@ header {
 }
 html.ua-scrolled header {
   box-shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 10px 28px -12px rgb(16 24 40 / 16%);
-}
-
-/* Landing hero headline: the clamp() minimum (3rem) can overflow a 320px
-   viewport ("DETAILING." at 48px black uppercase exceeds the padded width).
-   The staff-shell mobile h1 rule does not apply outside #app-main-content. */
-@media (max-width: 767px) {
-  .ua-home h1 {
-    font-size: clamp(2rem, 10.5vw, 3rem) !important;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
