@@ -44,6 +44,7 @@ import {
   Archive,
   FileDown,
   DollarSign,
+  Wallet,
   PackageX,
   Filter,
   ArrowUpDown,
@@ -89,6 +90,7 @@ import { ImageUpload } from '@/components/shared/image-upload';
 import { refreshProductCatalogueCache } from '@/lib/actions';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
+import { calculateActualStockValue } from '@/lib/inventory-valuation';
 import { getStoreProductImage } from '@/lib/store-product-images';
 import { getLoungeProductImage } from '@/lib/lounge-product-images';
 import Link from 'next/link';
@@ -658,7 +660,7 @@ export default function InventoryCatalogue() {
     if (!inventory) return { 
       total: 0, lowStock: 0, outOfStock: 0, archivedCount: 0,
       needsPriceCount: 0, needsStockCount: 0, needsReviewCount: 0, missingImageCount: 0,
-      totalValue: 0, totalCost: 0, estProfit: 0, lowStockItems: [],
+      totalValue: 0, totalCost: 0, estProfit: 0, actualStockValue: 0, missingCostCount: 0, lowStockItems: [],
       outOfStockItems: [], categoryValues: {} as Record<string, number>
     };
 
@@ -687,12 +689,18 @@ export default function InventoryCatalogue() {
       }
     });
 
+    // Actual stock value at cost over the same item set as the cards above
+    // (active tab + department filter, archived excluded). Items without a
+    // cost price contribute 0 and are counted for the card subtitle.
+    const actualStock = calculateActualStockValue(activeItems);
+
     return {
       total: activeItems.length, lowStock: lowStockItems.length, outOfStock: outOfStockItems.length,
       archivedCount: archivedItems.length, needsPriceCount: needsPriceItems.length,
       needsStockCount: needsStockItems.length, needsReviewCount: needsReviewItems.length,
       missingImageCount: missingImageItems.length,
       totalValue, totalCost, estProfit: totalValue - totalCost,
+      actualStockValue: actualStock.total, missingCostCount: actualStock.missingCostCount,
       lowStockItems, outOfStockItems, categoryValues
     };
   }, [inventory, activeUnitTab, selectedDepartmentFilter]);
@@ -927,9 +935,17 @@ export default function InventoryCatalogue() {
           {canRestoreStoreStocktake && storeStocktakeRestoreCount > 0 && !storeStocktakeRestored && <Button type="button" size="sm" variant="outline" onClick={restoreStoreStocktake} disabled={isRestoringStoreStocktake} className="rounded-full text-[10px] font-bold uppercase tracking-widest" aria-label={`Restore ${storeStocktakeRestoreCount} Store stocktake products`}>{isRestoringStoreStocktake ? 'Restoring…' : `Restore ${storeStocktakeRestoreCount} stocktake products`}</Button>}
         </div>}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-6 md:mb-8 ua-metric-strip">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 md:gap-4 mb-6 md:mb-8 ua-metric-strip">
            <MetricMiniCard title="Total Items" value={stats.total.toString()} sub={`${stats.archivedCount} Archived`} icon={Boxes} />
            <MetricMiniCard title="Stock Value" value={`KES ${stats.totalValue.toLocaleString()}`} sub="Retail Valuation" icon={DollarSign} color="text-emerald-600" />
+           <MetricMiniCard
+             title="Actual Stock Value"
+             value={`KES ${stats.actualStockValue.toLocaleString()}`}
+             sub={stats.missingCostCount > 0 ? `At cost · ${stats.missingCostCount} items missing cost` : 'AT COST PRICE'}
+             icon={Wallet}
+             color="text-blue-600"
+             ariaLabel={`Actual stock value at cost price, KES ${stats.actualStockValue.toLocaleString()}`}
+           />
            <MetricMiniCard title="Margin %" value={stats.totalValue > 0 ? `${Math.round((stats.estProfit / stats.totalValue) * 100)}%` : '0%'} sub={`Cost: KES ${stats.totalCost.toLocaleString()}`} icon={TrendingUp} />
            <MetricMiniCard 
              title="Low Stock" 
@@ -1390,9 +1406,9 @@ export default function InventoryCatalogue() {
   );
 }
 
-function MetricMiniCard({ title, value, sub, icon: Icon, color = "text-zinc-900", onClick }: any) {
+function MetricMiniCard({ title, value, sub, icon: Icon, color = "text-zinc-900", onClick, ariaLabel }: any) {
   return (
-    <Card onClick={onClick} className={cn("border-none shadow-sm rounded-[2rem] bg-white p-5 md:p-6 border border-zinc-100 group hover:bg-zinc-50 transition-colors text-left", onClick && "cursor-pointer active:scale-[0.98]")}>
+    <Card onClick={onClick} role={ariaLabel ? "group" : undefined} aria-label={ariaLabel} className={cn("border-none shadow-sm rounded-[2rem] bg-white p-5 md:p-6 border border-zinc-100 group hover:bg-zinc-50 transition-colors text-left", onClick && "cursor-pointer active:scale-[0.98]")}>
       <div className="flex items-center justify-between mb-3">
          <div className="flex items-center gap-3">
             <Icon className={cn("w-4 h-4 md:w-5 md:h-5", color)} />
@@ -1400,8 +1416,8 @@ function MetricMiniCard({ title, value, sub, icon: Icon, color = "text-zinc-900"
          </div>
          {onClick && <ChevronRight className="w-3.5 h-3.5 text-zinc-200 group-hover:text-primary transition-all" />}
       </div>
-      <h3 className="text-2xl md:text-3xl font-black font-headline tracking-tighter truncate">{value}</h3>
-      <p className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">{sub}</p>
+      <h3 title={String(value)} className="text-xl sm:text-2xl xl:text-[1.65rem] font-black font-headline tracking-tighter leading-tight break-words">{value}</h3>
+      <p title={sub ? String(sub) : undefined} className="text-[8px] md:text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1 break-words">{sub}</p>
     </Card>
   );
 }
