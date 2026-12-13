@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
+import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { SupabaseClientProvider } from '@/lib/data';
 import { Toaster } from "@/components/ui/toaster";
@@ -14,31 +14,20 @@ import { PWAPrompt } from "@/components/shared/pwa-prompt";
 
 // Body font (unchanged). Headings use Plus Jakarta Sans and tiny labels use
 // JetBrains Mono — the same pairing verified on arcadefx.live (Inter +
-// Plus Jakarta Sans). Fonts are self-hosted via next/font/local (variable
-// woff2 files in ./fonts, sourced from Google Fonts) so production builds
-// never fetch Google Fonts at build time — next/font/google caused a Vercel
-// build failure (loader could not parse the fetched CSS). CSS variables,
-// families and weights rendered are unchanged.
-const inter = localFont({
-  src: './fonts/inter-var.woff2',
-  variable: '--font-inter',
-  display: 'swap',
-  weight: '100 900',
-  style: 'normal',
-});
-const plusJakartaSans = localFont({
-  src: './fonts/plus-jakarta-sans-var.woff2',
+// Plus Jakarta Sans), loaded via next/font so fonts are self-hosted at build
+// time with font-display: swap and no runtime third-party requests.
+const inter = Inter({ subsets: ["latin"], variable: '--font-inter', display: 'swap' });
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
   variable: '--font-jakarta',
   display: 'swap',
-  weight: '200 800',
-  style: 'normal',
+  weight: ['400', '500', '600', '700', '800'],
 });
-const jetBrainsMono = localFont({
-  src: './fonts/jetbrains-mono-var.woff2',
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
   variable: '--font-jetbrains',
   display: 'swap',
-  weight: '100 800',
-  style: 'normal',
+  weight: ['400', '500', '600'],
 });
 
 const businessStructuredData = {
