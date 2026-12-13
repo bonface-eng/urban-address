@@ -81,7 +81,7 @@ export function AppCard({
     >
       <div
         aria-hidden={thumbnail ? undefined : true}
-        className="flex h-[100px] items-center justify-center overflow-hidden rounded-[10px] bg-[var(--card-thumb)] text-[var(--card-action)]"
+        className="relative flex h-[100px] items-center justify-center overflow-hidden rounded-[10px] bg-[var(--card-thumb)] text-[var(--card-action)]"
       >
         {thumbnail ?? <Package className="h-10 w-10" strokeWidth={1.5} />}
       </div>
