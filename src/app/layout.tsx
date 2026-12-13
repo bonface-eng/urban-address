@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
+import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { SupabaseClientProvider } from '@/lib/data';
 import { Toaster } from "@/components/ui/toaster";
@@ -9,37 +9,10 @@ import { CartProvider } from "@/hooks/use-cart";
 import { TerminalProvider } from "@/hooks/use-terminal";
 import { KeyboardCommands } from "@/components/shared/keyboard-commands";
 import { CookieConsent } from "@/components/shared/cookie-consent";
-import { ScrollReveal } from "@/components/shared/scroll-reveal";
 import { PWAPrompt } from "@/components/shared/pwa-prompt";
 
-// Body font (unchanged). Headings use Plus Jakarta Sans and tiny labels use
-// JetBrains Mono — the same pairing verified on arcadefx.live (Inter +
-// Plus Jakarta Sans). Fonts are self-hosted via next/font/local (variable
-// woff2 files in ./fonts, sourced from Google Fonts) so production builds
-// never fetch Google Fonts at build time — next/font/google caused a Vercel
-// build failure (loader could not parse the fetched CSS). CSS variables,
-// families and weights rendered are unchanged.
-const inter = localFont({
-  src: './fonts/inter-var.woff2',
-  variable: '--font-inter',
-  display: 'swap',
-  weight: '100 900',
-  style: 'normal',
-});
-const plusJakartaSans = localFont({
-  src: './fonts/plus-jakarta-sans-var.woff2',
-  variable: '--font-jakarta',
-  display: 'swap',
-  weight: '200 800',
-  style: 'normal',
-});
-const jetBrainsMono = localFont({
-  src: './fonts/jetbrains-mono-var.woff2',
-  variable: '--font-jetbrains',
-  display: 'swap',
-  weight: '100 800',
-  style: 'normal',
-});
+const inter = Inter({ subsets: ["latin"], variable: '--font-inter' });
+const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: '--font-space' });
 
 const businessStructuredData = {
   "@context": "https://schema.org",
@@ -158,12 +131,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${plusJakartaSans.variable} ${jetBrainsMono.variable} font-sans bg-background text-foreground antialiased`}>
-        <script
-          // Progressive enhancement gate for scroll-reveal styles: content is
-          // only hidden pre-reveal when JS is active (see globals.css).
-          dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }}
-        />
+      <body className={`${inter.variable} ${spaceGrotesk.variable} font-sans bg-background text-foreground antialiased`}>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -174,7 +142,6 @@ export default function RootLayout({
           <ProfileProvider>
             <TerminalProvider>
               <CartProvider>
-                <ScrollReveal />
                 <AppShell>
                   {children}
                   <KeyboardCommands />
