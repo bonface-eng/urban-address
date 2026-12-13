@@ -85,12 +85,10 @@ export function Header() {
 
         {/* Action Triggers */}
         <div className="flex items-center gap-0.5 md:gap-1">
-           <button
-             type="button"
+           <button 
              onClick={lockTerminal}
-             className="ua-icon-btn text-zinc-500 hover:text-zinc-900 active:scale-95"
+             className="h-9 w-9 md:h-10 md:w-10 flex items-center justify-center text-zinc-300 hover:text-zinc-900 transition-colors active:scale-90"
              title="Lock Terminal"
-             aria-label="Lock Terminal"
            >
               <Lock className="w-3.5 h-3.5 md:w-4 h-4" />
            </button>
