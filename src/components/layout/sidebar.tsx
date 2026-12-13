@@ -99,7 +99,7 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
         }}
         onKeyDown={handleKeyDown}
         className={cn(
-          'absolute inset-y-0 left-0 z-40 hidden min-h-0 flex-col overflow-hidden border-r border-zinc-200 bg-white transition-[width] duration-[250ms] ease-in-out motion-reduce:transition-none md:flex',
+          'absolute inset-y-0 left-0 z-40 hidden min-h-0 flex-col overflow-hidden border-r border-zinc-200 bg-white transition-[width] duration-300 ease-in-out motion-reduce:transition-none md:flex',
           expanded ? 'w-[260px] shadow-[0_0_44px_rgba(16,24,40,0.14)]' : 'w-[72px] shadow-none',
         )}
       >

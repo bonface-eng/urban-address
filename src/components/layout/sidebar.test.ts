@@ -10,7 +10,7 @@ describe('hover-expand sidebar behaviour', () => {
     expect(source).toContain('absolute inset-y-0 left-0 z-40');
     expect(source).toContain("'w-[260px] shadow-[0_0_44px_rgba(16,24,40,0.14)]'");
     expect(source).toContain(": 'w-[72px] shadow-none'");
-    expect(source).toContain('duration-[250ms] ease-in-out');
+    expect(source).toContain('duration-300 ease-in-out');
   });
 
   it('expands on hover and focus, collapses with a short delay, and honours Escape', () => {
