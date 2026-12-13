@@ -60,6 +60,9 @@ export function getRoleBaselinePaths(
       // from the database on every request.
       return ['*'];
     case 'MANAGER':
+      // Manager has full admin parity across all units/sections (target-level
+      // admin protections are enforced server-side; see lib/permissions.ts).
+      return ['*'];
     case 'SUPERVISOR':
       return [
         '/dashboard',
