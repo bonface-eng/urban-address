@@ -241,10 +241,10 @@ export default function RootLandingPage() {
                 </h1>
                 <p className="mt-7 max-w-lg text-sm font-medium leading-7 text-zinc-600 sm:text-base">{slide.description}</p>
                 <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <Button onClick={() => router.push(slide.href)} className="h-12 rounded-md bg-primary px-7 text-[10px] font-black uppercase tracking-[.16em] text-white shadow-sm shadow-orange-200 hover:bg-orange-600">
+                  <Button onClick={() => router.push(slide.href)} className="h-12 rounded-[14px] bg-primary px-7 text-[10px] font-black uppercase tracking-[.16em] text-white shadow-sm shadow-orange-200 hover:bg-orange-600">
                     {slide.action} <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
-                  <Button asChild variant="outline" className="h-12 rounded-md border-zinc-300 bg-white/80 px-6 text-[10px] font-black uppercase tracking-[.14em] text-zinc-800 hover:border-primary hover:bg-white">
+                  <Button asChild variant="outline" className="h-12 rounded-[14px] border-zinc-300 bg-white/80 px-6 text-[10px] font-black uppercase tracking-[.14em] text-zinc-800 hover:border-primary hover:bg-white">
                     <Link href="/download"><Smartphone className="mr-2 h-4 w-4" /> Get the mobile app</Link>
                   </Button>
                 </div>
@@ -275,7 +275,7 @@ export default function RootLandingPage() {
         <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
           <div className="mb-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
-              <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">One destination. Three experiences.</p>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">One destination. Three experiences.</p>
               <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-none tracking-[-.06em] text-zinc-900 sm:text-5xl">Discover <span className="text-primary">Urban.</span></h2>
               <p className="mt-4 max-w-lg text-sm leading-6 text-zinc-500">Everything for the journey and the moments in between, brought together at Urban Auto Express.</p>
             </div>
@@ -284,7 +284,7 @@ export default function RootLandingPage() {
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
             {departments.map((department) => (
-              <Link key={department.id} href={department.href} className={`group relative min-h-[230px] overflow-hidden rounded-lg bg-[#F4F0E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:min-h-[330px] ${department.id === 'carwash' ? 'col-span-2 md:col-span-1' : ''}`}>
+              <Link key={department.id} href={department.href} className={`group relative min-h-[230px] overflow-hidden rounded-[1.25rem] bg-[#F4F0E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:min-h-[330px] ${department.id === 'carwash' ? 'col-span-2 md:col-span-1' : ''}`}>
                 <Image src={department.image} alt={department.title} fill className="object-cover transition duration-700 group-hover:scale-[1.045]" sizes="(max-width: 768px) 100vw, 33vw" />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#49372B]/80 via-[#49372B]/20 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-7">
@@ -302,7 +302,7 @@ export default function RootLandingPage() {
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
             <div className="mb-12 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
               <div>
-                <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">The Urban marketplace</p>
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">The Urban marketplace</p>
                 <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-none tracking-[-.06em] text-zinc-900 sm:text-5xl">A better way to <span className="text-primary">shop.</span></h2>
                 <p className="mt-4 max-w-lg text-sm leading-6 text-zinc-500">Browse products and services currently listed across our departments.</p>
               </div>
@@ -335,11 +335,11 @@ export default function RootLandingPage() {
                     {section.items.length ? (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
                         {section.items.map((product) => (
-                          <article key={product.id || product.name} className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white transition duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-lg hover:shadow-orange-900/5">
+                          <article key={product.id || product.name} className="group flex min-w-0 flex-col overflow-hidden rounded-[1.25rem] border border-zinc-200/80 bg-white transition duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-lg hover:shadow-orange-900/5">
                             <Link href={product.id ? '/client/product/' + product.id : section.href} aria-label={'View ' + product.name} className="block">
                               <div className="relative aspect-[4/4.4] overflow-hidden bg-[#F1EFEB]">
                                 <Image src={product.image || '/assets/logo.png'} alt={product.name} fill className={(['LOUNGE', 'STORE'].includes(product.unit) ? 'object-contain bg-[#F1EFEB] p-3 ' : 'object-cover ') + 'transition duration-700 group-hover:scale-105 ' + (!product.image ? 'p-12 opacity-20' : '')} sizes="(max-width: 640px) 50vw, 25vw" />
-                                <Badge className="absolute left-3 top-3 rounded-md border-0 bg-white/95 px-2.5 py-1 text-[8px] font-black uppercase tracking-wider text-zinc-700 shadow-sm">{product.category}</Badge>
+                                <Badge className="absolute left-3 top-3 rounded-full border-0 bg-white/95 px-2.5 py-1 text-[8px] font-black uppercase tracking-wider text-zinc-700 shadow-sm">{product.category}</Badge>
                                 {product.unit !== 'CARWASH' && product.stockLevel <= 0 && (
                                   <div className="absolute inset-0 flex items-center justify-center bg-white/65"><Badge className="rounded-md bg-zinc-700 text-white">Sold out</Badge></div>
                                 )}
@@ -355,7 +355,7 @@ export default function RootLandingPage() {
                                 aria-label={'Add ' + product.name + ' to cart'}
                                 onClick={(event) => handleAddProduct(event, product)}
                                 disabled={!product.id || (product.unit !== 'CARWASH' && product.stockLevel <= 0)}
-                                className="flex h-11 w-11 items-center justify-center rounded-md border border-zinc-200 text-zinc-700 transition hover:border-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                className="flex h-11 w-11 items-center justify-center rounded-[1rem] border border-zinc-200 text-zinc-700 transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 <Plus className="h-4 w-4" />
                               </button>
@@ -378,7 +378,7 @@ export default function RootLandingPage() {
 
         <section className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1.05fr_.95fr] md:items-center lg:px-12 lg:py-24">
           <div>
-            <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">The complete experience</p>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">The complete experience</p>
             <h2 className="mt-3 font-headline text-4xl font-black uppercase leading-[.98] tracking-[-.06em] text-zinc-900 sm:text-5xl">Make every stop <span className="text-primary">worthwhile.</span></h2>
             <p className="mt-5 max-w-lg text-sm leading-7 text-zinc-500">From professional vehicle care to a comfortable place to relax, Urban Auto Express brings useful services and thoughtful hospitality together.</p>
             <div className="mt-8 grid grid-cols-3 gap-3 border-t border-zinc-200 pt-5">
@@ -386,15 +386,21 @@ export default function RootLandingPage() {
               <div><p className="text-[10px] font-black uppercase tracking-wide text-zinc-800">Convenience</p><p className="mt-1 text-[10px] leading-4 text-zinc-500">Shop and book online</p></div>
               <div><p className="text-[10px] font-black uppercase tracking-wide text-zinc-800">Hospitality</p><p className="mt-1 text-[10px] leading-4 text-zinc-500">A welcoming lounge</p></div>
             </div>
-            <Button asChild className="mt-8 h-12 rounded-md bg-primary px-7 text-[9px] font-black uppercase tracking-[.16em] text-white hover:bg-orange-600">
+            <Button asChild className="mt-8 h-12 rounded-[14px] bg-primary px-7 text-[9px] font-black uppercase tracking-[.16em] text-white hover:bg-orange-600">
               <Link href="/client/carwash">Plan your visit</Link>
             </Button>
           </div>
-          <div className="relative min-h-[280px] overflow-hidden rounded-lg bg-[#F1EDE6] md:min-h-[430px]">
-            <Image src="/assets/hero.jpeg" alt="Urban Auto Express vehicle experience" fill className="object-cover" sizes="(max-width: 768px) 100vw, 50vw" />
-            <div className="absolute bottom-4 left-4 rounded-md border-l-2 border-primary bg-white/95 px-5 py-4 shadow-lg sm:bottom-7 sm:left-7">
-              <p className="text-[8px] font-black uppercase tracking-[.2em] text-primary">Urban Auto Express</p>
-              <p className="mt-1 text-sm font-black text-zinc-900">One destination. More possibilities.</p>
+          <div className="ua-container-card overflow-hidden bg-[#F1EDE6]">
+            <div className="ua-window-chrome bg-white" aria-hidden="true">
+              <span className="ua-window-dots"><span /><span /><span /></span>
+              <span className="ua-window-label">Urban Express · Nakuru</span>
+            </div>
+            <div className="relative h-[280px] md:h-[430px]">
+              <Image src="/assets/hero.jpeg" alt="Urban Auto Express vehicle experience" fill className="object-cover" sizes="(max-width: 768px) 100vw, 50vw" />
+              <div className="absolute bottom-4 left-4 rounded-[14px] border-l-2 border-primary bg-white/95 px-5 py-4 shadow-lg sm:bottom-7 sm:left-7">
+                <p className="ua-mono-label text-primary">Urban Auto Express</p>
+                <p className="mt-1 text-sm font-black text-zinc-900">One destination. More possibilities.</p>
+              </div>
             </div>
           </div>
         </section>
@@ -419,7 +425,7 @@ export default function RootLandingPage() {
         <section className="bg-white px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
           <div className="mx-auto max-w-7xl">
             <div className="mb-8 max-w-xl">
-              <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">Customer confidence</p>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">Customer confidence</p>
               <h2 className="mt-3 font-headline text-3xl font-black uppercase tracking-[-.05em] text-zinc-900 sm:text-4xl">Experiences from our customers.</h2>
               <p className="mt-3 text-sm leading-6 text-zinc-500">Read customer feedback and share your own experience with Urban Auto Express.</p>
             </div>
@@ -433,7 +439,7 @@ export default function RootLandingPage() {
         <section className="bg-[#FAF9F7]">
           <div className="mx-auto max-w-7xl px-5 pt-14 sm:px-8 lg:px-12">
             <div className="mb-6 max-w-xl">
-              <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">Find us in Nakuru</p>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[.25em] text-primary">Find us in Nakuru</p>
               <h2 className="mt-3 font-headline text-3xl font-black uppercase tracking-[-.05em] text-zinc-900 sm:text-4xl">Visit our location.</h2>
               <p className="mt-3 text-sm leading-6 text-zinc-500">Main Highway, Naka Center, Nakuru, Kenya. Directions are available when you choose to share your location.</p>
             </div>

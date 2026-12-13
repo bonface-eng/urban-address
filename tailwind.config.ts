@@ -19,9 +19,11 @@ export default {
     },
     extend: {
       fontFamily: {
-        body: ['Inter', ...fontFamily.sans],
-        headline: ['Space Grotesk', ...fontFamily.sans],
-        code: ['Source Code Pro', ...fontFamily.mono],
+        sans: ['var(--font-sans)', 'Inter', ...fontFamily.sans],
+        body: ['var(--font-sans)', 'Inter', ...fontFamily.sans],
+        headline: ['var(--font-jakarta)', 'Plus Jakarta Sans', ...fontFamily.sans],
+        mono: ['var(--font-mono)', ...fontFamily.mono],
+        code: ['var(--font-mono)', ...fontFamily.mono],
       },
       colors: {
         border: "hsl(var(--border))",

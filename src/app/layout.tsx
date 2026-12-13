@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { SupabaseClientProvider } from '@/lib/data';
 import { Toaster } from "@/components/ui/toaster";
@@ -11,8 +11,23 @@ import { KeyboardCommands } from "@/components/shared/keyboard-commands";
 import { CookieConsent } from "@/components/shared/cookie-consent";
 import { PWAPrompt } from "@/components/shared/pwa-prompt";
 
-const inter = Inter({ subsets: ["latin"], variable: '--font-inter' });
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: '--font-space' });
+// Body font (unchanged). Headings use Plus Jakarta Sans and tiny labels use
+// JetBrains Mono — the same pairing verified on arcadefx.live (Inter +
+// Plus Jakarta Sans), loaded via next/font so fonts are self-hosted at build
+// time with font-display: swap and no runtime third-party requests.
+const inter = Inter({ subsets: ["latin"], variable: '--font-inter', display: 'swap' });
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: '--font-jakarta',
+  display: 'swap',
+  weight: ['400', '500', '600', '700', '800'],
+});
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: '--font-jetbrains',
+  display: 'swap',
+  weight: ['400', '500', '600'],
+});
 
 const businessStructuredData = {
   "@context": "https://schema.org",
@@ -131,7 +146,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${spaceGrotesk.variable} font-sans bg-background text-foreground antialiased`}>
+      <body className={`${inter.variable} ${plusJakartaSans.variable} ${jetBrainsMono.variable} font-sans bg-background text-foreground antialiased`}>
+        <script
+          // Progressive enhancement gate for scroll-reveal styles: content is
+          // only hidden pre-reveal when JS is active (see globals.css).
+          dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
