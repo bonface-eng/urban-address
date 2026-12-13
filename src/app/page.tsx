@@ -4,8 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Loader2, Plus, MapPin, Phone, Mail, Smartphone } from 'lucide-react';
+import { ArrowRight, Loader2, MapPin, Phone, Mail, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppCard, CardGroup } from '@/components/ui/app-card';
 import { Badge } from '@/components/ui/badge';
 import ClientLayout from './client/layout';
 import { ReviewList } from '@/components/reviews/review-list';
@@ -163,8 +164,8 @@ export default function RootLandingPage() {
     },
   ], [inventory]);
 
-  const handleAddProduct = (event: React.MouseEvent<HTMLButtonElement>, product: Product) => {
-    event.stopPropagation();
+  const handleAddProduct = (event: React.MouseEvent<HTMLButtonElement> | undefined, product: Product) => {
+    event?.stopPropagation();
     if (!product.id) {
       toast({ variant: 'destructive', title: 'Item unavailable', description: 'This catalogue item cannot be added right now.' });
       return;
@@ -272,7 +273,8 @@ export default function RootLandingPage() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
+        <section className="bg-[var(--page-surface)]">
+          <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
           <div className="mb-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <p className="text-[9px] font-black uppercase tracking-[.25em] text-primary">One destination. Three experiences.</p>
@@ -282,23 +284,25 @@ export default function RootLandingPage() {
             <span className="text-[9px] font-bold uppercase tracking-[.18em] text-zinc-400">Explore our departments</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+          <CardGroup>
             {departments.map((department) => (
-              <Link key={department.id} href={department.href} className={`group relative min-h-[230px] overflow-hidden rounded-lg bg-[#F4F0E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:min-h-[330px] ${department.id === 'carwash' ? 'col-span-2 md:col-span-1' : ''}`}>
-                <Image src={department.image} alt={department.title} fill className="object-cover transition duration-700 group-hover:scale-[1.045]" sizes="(max-width: 768px) 100vw, 33vw" />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#49372B]/80 via-[#49372B]/20 to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-7">
-                  <p className="text-[9px] font-black uppercase tracking-[.2em] text-orange-200">{department.subtitle}</p>
-                  <h3 className="mt-2 text-lg font-black tracking-tight sm:text-2xl">{department.title}</h3>
-                  <p className="mt-2 max-w-sm text-[10px] leading-4 text-white/85 sm:text-xs sm:leading-5">{department.description}</p>
-                  <span className="mt-4 inline-flex items-center gap-2 text-[9px] font-black uppercase tracking-[.16em]">{department.action} <ArrowRight className="h-3.5 w-3.5" /></span>
-                </div>
-              </Link>
+              <AppCard
+                key={department.id}
+                thumbnail={(
+                  <Image src={department.image} alt={department.title} fill className="object-cover" sizes="(max-width: 768px) 100vw, 33vw" />
+                )}
+                title={department.title}
+                meta={department.subtitle}
+                footerLabel={department.description}
+                actionLabel={department.action}
+                actionHref={department.href}
+              />
             ))}
+          </CardGroup>
           </div>
         </section>
 
-        <section className="bg-[#F8F6F2]">
+        <section className="bg-[var(--page-surface)]">
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-24">
             <div className="mb-12 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
               <div>
@@ -334,34 +338,34 @@ export default function RootLandingPage() {
 
                     {section.items.length ? (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-                        {section.items.map((product) => (
-                          <article key={product.id || product.name} className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white transition duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-lg hover:shadow-orange-900/5">
-                            <Link href={product.id ? '/client/product/' + product.id : section.href} aria-label={'View ' + product.name} className="block">
-                              <div className="relative aspect-[4/4.4] overflow-hidden bg-[#F1EFEB]">
-                                <Image src={product.image || '/assets/logo.png'} alt={product.name} fill className={(['LOUNGE', 'STORE'].includes(product.unit) ? 'object-contain bg-[#F1EFEB] p-3 ' : 'object-cover ') + 'transition duration-700 group-hover:scale-105 ' + (!product.image ? 'p-12 opacity-20' : '')} sizes="(max-width: 640px) 50vw, 25vw" />
-                                <Badge className="absolute left-3 top-3 rounded-md border-0 bg-white/95 px-2.5 py-1 text-[8px] font-black uppercase tracking-wider text-zinc-700 shadow-sm">{product.category}</Badge>
-                                {product.unit !== 'CARWASH' && product.stockLevel <= 0 && (
-                                  <div className="absolute inset-0 flex items-center justify-center bg-white/65"><Badge className="rounded-md bg-zinc-700 text-white">Sold out</Badge></div>
-                                )}
-                              </div>
-                              <div className="px-3.5 pt-3.5 sm:px-4">
-                                <h4 className="line-clamp-2 min-h-9 text-xs font-extrabold leading-5 text-zinc-800">{product.name}</h4>
-                              </div>
-                            </Link>
-                            <div className="mt-auto flex items-center justify-between p-3.5 pt-3 sm:p-4">
-                              <div><span className="block text-[8px] font-bold uppercase tracking-widest text-zinc-400">KES</span><span className="text-base font-black tracking-tight text-zinc-900">{Number(product.price || 0).toLocaleString('en-KE')}</span></div>
-                              <button
-                                type="button"
-                                aria-label={'Add ' + product.name + ' to cart'}
-                                onClick={(event) => handleAddProduct(event, product)}
-                                disabled={!product.id || (product.unit !== 'CARWASH' && product.stockLevel <= 0)}
-                                className="flex h-11 w-11 items-center justify-center rounded-md border border-zinc-200 text-zinc-700 transition hover:border-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                <Plus className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </article>
-                        ))}
+                        {section.items.map((product) => {
+                          const soldOut = product.unit !== 'CARWASH' && product.stockLevel <= 0;
+                          return (
+                            <AppCard
+                              key={product.id || product.name}
+                              thumbnail={(
+                                <Link href={product.id ? '/client/product/' + product.id : section.href} aria-label={'View ' + product.name} className="block h-full w-full">
+                                  <Image src={product.image || '/assets/logo.png'} alt={product.name} fill className={(['LOUNGE', 'STORE'].includes(product.unit) ? 'object-contain bg-[var(--card-thumb)] p-3 ' : 'object-cover ') + 'transition duration-700 group-hover:scale-105 ' + (!product.image ? 'p-12 opacity-20' : '')} sizes="(max-width: 640px) 50vw, 25vw" />
+                                  <Badge className="absolute left-3 top-3 rounded-full border-0 bg-white/95 px-2.5 py-1 text-[8px] font-black uppercase tracking-wider text-zinc-700 shadow-sm">{product.category}</Badge>
+                                  {soldOut && (
+                                    <span className="absolute inset-0 flex items-center justify-center bg-white/65"><Badge className="rounded-full bg-zinc-700 text-white">Sold out</Badge></span>
+                                  )}
+                                </Link>
+                              )}
+                              title={(
+                                <Link href={product.id ? '/client/product/' + product.id : section.href} aria-label={'View ' + product.name} className="line-clamp-2 hover:underline hover:underline-offset-4">
+                                  {product.name}
+                                </Link>
+                              )}
+                              meta={section.title}
+                              footerLabel={`KES ${Number(product.price || 0).toLocaleString('en-KE')}`}
+                              statusLabel={soldOut ? 'Sold out' : product.category}
+                              actionLabel="Add to cart"
+                              onAction={() => handleAddProduct(undefined, product)}
+                              disabled={!product.id || soldOut}
+                            />
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="rounded-lg border border-dashed border-zinc-300 bg-white/70 px-5 py-9 text-center">
