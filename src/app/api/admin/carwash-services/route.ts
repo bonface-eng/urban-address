@@ -13,7 +13,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const caller = await authorizeAdminRequest(req);
+  const caller = await authorizeAdminRequest(req, { allowManagers: true });
   if (!caller) {
     return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
   }

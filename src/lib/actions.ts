@@ -13,6 +13,7 @@ import {
   VALID_STAFF_ROLES,
 } from '@/lib/admin-auth';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
+import { canModifyStaff } from '@/lib/permissions';
 import { notifyPrimaryStaffRequest, notifyStaffAccessDecision } from '@/lib/staff-notifications';
 
 async function fileToBuffer(file: File): Promise<Buffer> {
@@ -537,7 +538,7 @@ export async function adminCreateUser(data: {
   idToken?: string;
 }) {
   try {
-    const caller = await verifyAdminCaller(data.idToken);
+    const caller = await verifyAdminCaller(data.idToken, { allowManagers: true });
     const normalizedEmail = String(data.email || '').trim().toLowerCase();
     const displayName = String(data.displayName || '').trim() || normalizedEmail.split('@')[0];
     const upperRole = String(data.role || '').trim().toUpperCase();
@@ -554,6 +555,9 @@ export async function adminCreateUser(data: {
     }
     if (upperRole !== 'CLIENT' && (!Array.isArray(data.assignedUnits) || data.assignedUnits.length === 0)) {
       return { success: false, message: 'Assign at least one business unit for this staff request.' };
+    }
+    if (['ADMIN', 'SUPER_ADMIN'].includes(upperRole) && caller.role === 'MANAGER') {
+      return { success: false, message: 'Managers cannot create administrator accounts.' };
     }
     if (['ADMIN', 'SUPER_ADMIN'].includes(upperRole) && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only the Primary Super Admin can request an administrator account.' };
@@ -731,7 +735,7 @@ export async function adminUpdateStaff(data: {
   idToken?: string;
 }) {
   try {
-    const caller = await verifyAdminCaller(data.idToken);
+    const caller = await verifyAdminCaller(data.idToken, { allowManagers: true });
     const upperRole = String(data.role || '').trim().toUpperCase();
     const rawPin = String(data.pin || '').trim();
     if (!VALID_STAFF_ROLES.includes(upperRole as any) && upperRole !== 'CLIENT') {
@@ -752,6 +756,16 @@ export async function adminUpdateStaff(data: {
     const targetEmail = String(existingProfile?.email || '').toLowerCase();
     const targetRole = String(existingProfile?.role || '').toUpperCase();
     const targetIsSuperAdmin = existingProfile?.is_super_admin === true || targetRole === 'SUPER_ADMIN';
+
+    // Manager admin-protection: managers cannot modify admin accounts,
+    // promote anyone to admin, or change their own role.
+    if (!canModifyStaff(
+      { id: caller.uid, role: caller.role, isSuperAdmin: caller.isSuperAdmin },
+      { id: supaId, uid: data.uid, role: existingProfile?.role, isSuperAdmin: existingProfile?.is_super_admin },
+      { action: 'edit', newRole: upperRole },
+    )) {
+      return { success: false, message: 'Managers cannot modify administrator accounts, grant admin roles, or change their own role.' };
+    }
 
     // Self-role protection
     if (caller.uid === supaId && upperRole !== existingProfile?.role) {
@@ -854,7 +868,7 @@ export async function adminUpdateStaff(data: {
  */
 export async function adminSuspendUser(uid: string, reason?: string, idToken?: string) {
   try {
-    const caller = await verifyAdminCaller(idToken);
+    const caller = await verifyAdminCaller(idToken, { allowManagers: true });
     const supaAdmin = getSupabaseAdminClient();
     const { data: existingProfile } = await supaAdmin
       .from('profiles')
@@ -870,6 +884,9 @@ export async function adminSuspendUser(uid: string, reason?: string, idToken?: s
     }
     if (supaId === PRIMARY_SUPER_ADMIN_ID) {
       return { success: false, message: 'The primary Super Administrator account cannot be suspended.' };
+    }
+    if (caller.role === 'MANAGER' && (existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin)) {
+      return { success: false, message: 'Managers cannot suspend administrator accounts.' };
     }
     if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only the Primary Super Admin can suspend an administrator.' };
@@ -917,9 +934,16 @@ export async function adminSuspendUser(uid: string, reason?: string, idToken?: s
       await getDbAdmin().collection('audit_logs').add({
         action: 'USER_SUSPENDED',
         userId: caller.uid,
-        details: `Suspended account for ${targetEmail}. Reason: ${suspendReason}`,
+        details: `Suspended account for ${targetEmail}. Reason: ${suspendReason} Actor role: ${caller.role}.`,
         timestamp: Date.now(),
         severity: 'WARNING',
+      });
+    } catch {}
+    try {
+      await supaAdmin.from('admin_action_log').insert({
+        actor_id: caller.uid, actor_email: caller.email, action: 'STAFF_SUSPEND',
+        target_type: 'profile', target_id: supaId,
+        snapshot: { reason: suspendReason, actor_role: caller.role },
       });
     } catch {}
 
@@ -934,7 +958,7 @@ export async function adminSuspendUser(uid: string, reason?: string, idToken?: s
  */
 export async function adminReactivateUser(uid: string, idToken?: string) {
   try {
-    const caller = await verifyAdminCaller(idToken);
+    const caller = await verifyAdminCaller(idToken, { allowManagers: true });
     const supaAdmin = getSupabaseAdminClient();
     const { data: existingProfile } = await supaAdmin
       .from('profiles')
@@ -947,6 +971,9 @@ export async function adminReactivateUser(uid: string, idToken?: string) {
 
     if (supaId === PRIMARY_SUPER_ADMIN_ID) {
       return { success: false, message: 'The Primary Super Admin account cannot be suspended or deactivated.' };
+    }
+    if (caller.role === 'MANAGER' && (existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin)) {
+      return { success: false, message: 'Managers cannot reactivate administrator accounts.' };
     }
     if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only the Primary Super Admin can reactivate an administrator.' };
@@ -977,9 +1004,16 @@ export async function adminReactivateUser(uid: string, idToken?: string) {
       await getDbAdmin().collection('audit_logs').add({
         action: 'USER_REACTIVATED',
         userId: caller.uid,
-        details: `Reactivated account for ${targetEmail}`,
+        details: `Reactivated account for ${targetEmail}. Actor role: ${caller.role}.`,
         timestamp: Date.now(),
         severity: 'INFO',
+      });
+    } catch {}
+    try {
+      await supaAdmin.from('admin_action_log').insert({
+        actor_id: caller.uid, actor_email: caller.email, action: 'STAFF_REACTIVATE',
+        target_type: 'profile', target_id: supaId,
+        snapshot: { actor_role: caller.role },
       });
     } catch {}
 
@@ -1017,7 +1051,7 @@ export async function adminDeleteUser(
       optionsOrToken != null && typeof optionsOrToken === 'object' ? optionsOrToken : {};
     const idToken: string | undefined =
       typeof optionsOrToken === 'string' ? optionsOrToken : (options.idToken ?? legacyToken);
-    const caller = await verifyAdminCaller(idToken);
+    const caller = await verifyAdminCaller(idToken, { allowManagers: true });
 
     const supaAdmin = getSupabaseAdminClient();
     const { data: existingProfile } = await supaAdmin
@@ -1034,6 +1068,9 @@ export async function adminDeleteUser(
     }
     if (supaId === PRIMARY_SUPER_ADMIN_ID) {
       return { success: false, message: 'Protected primary administrator accounts cannot be deleted.' };
+    }
+    if (caller.role === 'MANAGER' && (existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin)) {
+      return { success: false, message: 'Managers cannot delete administrator accounts.' };
     }
     if ((existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin) && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only the Primary Super Admin can delete an administrator.' };
@@ -1075,7 +1112,7 @@ export async function adminDeleteUser(
       action: 'STAFF_DELETE',
       target_type: 'profile',
       target_id: supaId,
-      snapshot: { row: existingProfile, name: targetName, email: targetEmail, role: existingProfile?.role },
+      snapshot: { row: existingProfile, name: targetName, email: targetEmail, role: existingProfile?.role, actor_role: caller.role },
     });
     if (logError) {
       return { success: false, message: 'Admin action log unavailable. Apply the admin_full_access migration before permanently deleting staff. No changes were made.' };
@@ -1131,19 +1168,22 @@ export async function adminDeleteUser(
 
 export async function adminResetUserPassword(uid: string, pass: string, idToken?: string) {
   try {
-    const caller = await verifyAdminCaller(idToken);
+    const caller = await verifyAdminCaller(idToken, { allowManagers: true });
     if (!pass || pass.length < 8) {
       return { success: false, message: 'New password must be at least 8 characters.' };
     }
     const supaAdmin = getSupabaseAdminClient();
     const { data: existingProfile } = await supaAdmin
       .from('profiles')
-      .select('id, email, is_super_admin')
+      .select('id, email, role, is_super_admin')
       .or(`id.eq.${uid},uid.eq.${uid}`)
       .maybeSingle();
     const supaId = existingProfile?.id || uid;
     const targetEmail = String(existingProfile?.email || '').toLowerCase();
 
+    if (caller.role === 'MANAGER' && (existingProfile?.role === 'SUPER_ADMIN' || existingProfile?.role === 'ADMIN' || existingProfile?.is_super_admin)) {
+      return { success: false, message: 'Managers cannot reset administrator passwords.' };
+    }
     if (supaId === PRIMARY_SUPER_ADMIN_ID && !caller.isPrimarySuperAdmin) {
       return { success: false, message: 'Only Super Administrators can reset the primary Super Administrator password.' };
     }
@@ -1178,7 +1218,7 @@ export async function adminResetUserPassword(uid: string, pass: string, idToken?
  */
 export async function adminGetRolesAndPermissions(idToken?: string) {
   try {
-    await verifyAdminCaller(idToken);
+    await verifyAdminCaller(idToken, { allowManagers: true });
     const supaAdmin = getSupabaseAdminClient();
 
     const [{ data: roles, error: rolesErr }, { data: permissions, error: permsErr }, { data: rolePermissions, error: rpErr }] = await Promise.all([
