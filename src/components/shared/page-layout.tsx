@@ -13,7 +13,7 @@ export function PageHeader({ title, description, breadcrumb = [], actions, class
   return (
     <div className={cn("mb-5 flex min-w-0 flex-col gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5", className)}>
       <div className="min-w-0">
-        <div className="mb-1 flex flex-wrap items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--ua-muted-text)]">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
           {breadcrumb.map((item, index) => (
             <React.Fragment key={item}>
               {index > 0 && <span aria-hidden="true">/</span>}
@@ -21,8 +21,8 @@ export function PageHeader({ title, description, breadcrumb = [], actions, class
             </React.Fragment>
           ))}
         </div>
-        <h1 title={title} className="truncate text-xl font-bold tracking-tight text-[var(--ua-ink)]">{title}</h1>
-        {description && <p className="mt-1 text-[15px] leading-relaxed text-[var(--ua-muted-text)]">{description}</p>}
+        <h1 className="truncate text-lg font-semibold tracking-tight text-zinc-900 sm:text-xl">{title}</h1>
+        {description && <p className="mt-1 text-sm text-zinc-500">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>

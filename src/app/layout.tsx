@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
+import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { SupabaseClientProvider } from '@/lib/data';
 import { Toaster } from "@/components/ui/toaster";
@@ -11,16 +11,8 @@ import { KeyboardCommands } from "@/components/shared/keyboard-commands";
 import { CookieConsent } from "@/components/shared/cookie-consent";
 import { PWAPrompt } from "@/components/shared/pwa-prompt";
 
-// Single self-hosted Inter variable font for the whole app (headings, body,
-// buttons, inputs, tables). Local woff2 avoids any build-time Google Fonts
-// fetch (which previously broke the Vercel production build).
-const inter = localFont({
-  src: './fonts/inter-var.woff2',
-  variable: '--font-inter',
-  display: 'swap',
-  weight: '100 900',
-  style: 'normal',
-});
+const inter = Inter({ subsets: ["latin"], variable: '--font-inter' });
+const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: '--font-space' });
 
 const businessStructuredData = {
   "@context": "https://schema.org",
@@ -139,7 +131,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} font-sans bg-background text-foreground antialiased`}>
+      <body className={`${inter.variable} ${spaceGrotesk.variable} font-sans bg-background text-foreground antialiased`}>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
