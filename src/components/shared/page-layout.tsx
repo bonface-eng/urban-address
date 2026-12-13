@@ -21,7 +21,7 @@ export function PageHeader({ title, description, breadcrumb = [], actions, class
             </React.Fragment>
           ))}
         </div>
-        <h1 className="font-headline truncate text-[clamp(1.25rem,2.5vw,1.5rem)] font-bold leading-tight tracking-tight text-zinc-900">{title}</h1>
+        <h1 title={title} className="font-headline truncate text-[clamp(1.25rem,2.5vw,1.5rem)] font-bold leading-tight tracking-tight text-zinc-900">{title}</h1>
         {description && <p className="mt-1 text-sm leading-relaxed text-zinc-500">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
