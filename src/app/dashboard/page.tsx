@@ -455,11 +455,10 @@ export default function DashboardPage() {
                {!stats.isPersonalView ? (
                   <div className="flex flex-col">
                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-50 border-b border-zinc-50">
-                        <KPIInternalCell icon={Coffee} title="Lounge & Bar" value={`KES ${stats.loungeSales.toLocaleString()}`} color="text-amber-600" />
-                        <KPIInternalCell icon={ShoppingBag} title="Retail Store" value={`KES ${stats.storeSales.toLocaleString()}`} color="text-zinc-900" />
-                        <KPIInternalCell icon={Car} title="Carwash" value={`KES ${stats.carwashSales.toLocaleString()}`} color="text-primary" />
-                        <KPIInternalCell
-                          icon={Trophy}
+                        <KPIInternalCell title="Lounge & Bar" value={`KES ${stats.loungeSales.toLocaleString()}`} color="text-amber-600" />
+                        <KPIInternalCell title="Retail Store" value={`KES ${stats.storeSales.toLocaleString()}`} color="text-zinc-900" />
+                        <KPIInternalCell title="Carwash" value={`KES ${stats.carwashSales.toLocaleString()}`} color="text-primary" />
+                        <KPIInternalCell 
                           title="Period Top Staff" 
                           value={stats.topCashier?.name || '---'} 
                           color="text-blue-600" 
@@ -578,8 +577,8 @@ export default function DashboardPage() {
                   <div className="grid grid-cols-1 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-50">
                      <div className="lg:col-span-2 flex flex-col justify-between divide-y divide-zinc-50">
                         <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-50">
-                           <KPIInternalCell icon={Coffee} title="Lounge & Bar" value={`KES ${stats.loungeSales.toLocaleString()}`} color="text-amber-600" />
-                           <KPIInternalCell icon={ShoppingBag} title="Retail Store" value={`KES ${stats.storeSales.toLocaleString()}`} color="text-zinc-900" />
+                           <KPIInternalCell title="Lounge & Bar" value={`KES ${stats.loungeSales.toLocaleString()}`} color="text-amber-600" />
+                           <KPIInternalCell title="Retail Store" value={`KES ${stats.storeSales.toLocaleString()}`} color="text-zinc-900" />
                         </div>
 
                         <div className="p-4 sm:p-5 bg-zinc-50/70 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -632,7 +631,7 @@ export default function DashboardPage() {
                      </div>
 
                      <div className="flex flex-col justify-between">
-                        <KPIInternalCell icon={Car} title="Carwash" value={`KES ${stats.carwashSales.toLocaleString()}`} color="text-primary" />
+                        <KPIInternalCell title="Carwash" value={`KES ${stats.carwashSales.toLocaleString()}`} color="text-primary" />
                      </div>
 
                      <div className="p-8 flex flex-col justify-between group hover:bg-zinc-50/50 transition-colors">
@@ -891,19 +890,12 @@ export default function DashboardPage() {
   );
 }
 
-function KPIInternalCell({ title, value, color = "text-zinc-900", sub, icon: Icon }: any) {
+function KPIInternalCell({ title, value, color = "text-zinc-900", sub }: any) {
   return (
-    <div className="flex items-center gap-3 p-4 transition-colors group hover:bg-zinc-50/50 sm:p-5">
-      {Icon && (
-        <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--card-action)] text-white">
-          <Icon className="h-5 w-5" />
-        </span>
-      )}
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-[var(--ua-ink)]">{title}</p>
-        <h3 className="truncate text-xl font-bold tracking-tight text-[var(--ua-ink)]">{value}</h3>
-        {sub && <p className={cn("mt-0.5 truncate text-sm text-[var(--ua-muted-text)]", color)}>{sub}</p>}
-      </div>
+    <div className="p-8 group hover:bg-zinc-50/50 transition-colors">
+      <p className="text-[9px] font-black uppercase tracking-widest mb-4">{title}</p>
+      <h3 className="text-2xl font-black font-headline text-zinc-900 tracking-tighter leading-none">{value}</h3>
+      {sub && <p className={cn("text-[8px] font-bold uppercase tracking-widest mt-2", color)}>{sub}</p>}
     </div>
   );
 }
