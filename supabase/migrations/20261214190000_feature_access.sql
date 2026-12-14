@@ -296,13 +296,13 @@ VALUES
   ('CASHIER','customers','view'),
   ('CASHIER','petty_cash_finance','view'),
 
-  -- CAR WASH CASHIER pseudo-role
-  ('CASHIER_CARWASH','carwash.queue','manage'),
-  ('CASHIER_CARWASH','carwash.services','view'),
+  -- CAR WASH CASHIER pseudo-role (commission management only; no services/queue nav)
   ('CASHIER_CARWASH','carwash.attendant_performance','manage'),
   ('CASHIER_CARWASH','carwash.commissions','manage'),
   ('CASHIER_CARWASH','carwash.commission_rates','manage'),
   ('CASHIER_CARWASH','carwash.commission_payouts','manage'),
+  ('CASHIER_CARWASH','carwash.queue','none'),
+  ('CASHIER_CARWASH','carwash.services','none'),
   ('CASHIER_CARWASH','petty_cash_finance','none'),
 
   -- STOREKEEPER

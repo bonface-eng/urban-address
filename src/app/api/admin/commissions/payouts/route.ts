@@ -27,12 +27,21 @@ export async function GET(req: NextRequest) {
       );
     }
     const payouts = (data || []).map((row: any) => ({
+      id: row.id,
       attendantId: String(row.snapshot?.attendant_id || row.target_id || ''),
       attendantName: String(row.snapshot?.attendant_name || ''),
       amount: Number(row.snapshot?.amount) || 0,
       period: String(row.snapshot?.period || ''),
       actorRole: String(row.snapshot?.actor_role || ''),
       createdAt: row.created_at,
+      receiptNo: String(row.snapshot?.receipt_no || ''),
+      paymentMethod: String(row.snapshot?.payment_method || ''),
+      reference: String(row.snapshot?.reference || ''),
+      earnedTotal: Number(row.snapshot?.earned_total) || 0,
+      previouslyPaid: Number(row.snapshot?.previously_paid) || 0,
+      outstandingBefore: Number(row.snapshot?.outstanding_before) || 0,
+      outstandingAfter: Number(row.snapshot?.outstanding_after) || 0,
+      actorEmail: String(row.actor_id || ''),
     }));
     return NextResponse.json({ payouts });
   } catch (err) {

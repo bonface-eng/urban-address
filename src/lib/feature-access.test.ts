@@ -50,13 +50,13 @@ describe('car wash cashier defaults', () => {
     expect(effectiveRoleKey('MANAGER', ['CARWASH'])).toBe('MANAGER');
   });
 
-  it('grants manage on carwash queue/performance/commissions/payouts/rates and view on services', () => {
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.queue')).toBe('manage');
+  it('grants manage on attendant performance/commissions/payouts/rates and hides services/queue for car wash cashier', () => {
     expect(resolveFeatureAccess(carwashCashier, 'carwash.attendant_performance')).toBe('manage');
     expect(resolveFeatureAccess(carwashCashier, 'carwash.commissions')).toBe('manage');
     expect(resolveFeatureAccess(carwashCashier, 'carwash.commission_payouts')).toBe('manage');
     expect(resolveFeatureAccess(carwashCashier, 'carwash.commission_rates')).toBe('manage');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.services')).toBe('view');
+    expect(resolveFeatureAccess(carwashCashier, 'carwash.queue')).toBe('none');
+    expect(resolveFeatureAccess(carwashCashier, 'carwash.services')).toBe('none');
   });
 
   it('keeps car wash cashier out of retail/lounge inventory, costs, finance, fraud, reports, staff', () => {

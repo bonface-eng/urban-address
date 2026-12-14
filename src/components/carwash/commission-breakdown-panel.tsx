@@ -114,27 +114,51 @@ export function CommissionBreakdownPanel({
     URL.revokeObjectURL(a.href);
   };
 
+  const [receipt, setReceipt] = useState<any | null>(null);
   const markPaid = async (attendantId: string, attendantName: string, unpaid: number) => {
     if (!canPayout || unpaid <= 0) return;
-    const reason = window.prompt(`Mark KES ${formatMoney(unpaid)} as paid for ${attendantName}? Optional note/reason:`, '') ?? '';
-    if (reason === null) return;
+    const amountStr = window.prompt(`Payout amount for ${attendantName} (outstanding KES ${formatMoney(unpaid)}):`, String(unpaid));
+    if (amountStr === null) return;
+    const amount = Number(amountStr);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > unpaid + 0.0001) {
+      toast({ variant: 'destructive', title: 'Invalid amount', description: `Enter an amount up to KES ${formatMoney(unpaid)}.` });
+      return;
+    }
+    const paymentMethod = window.prompt('Payment method (Cash / M-Pesa / Bank):', 'Cash');
+    if (paymentMethod === null) return;
+    const reference = window.prompt('Payment reference / transaction ID (optional):', '') ?? '';
+    const reason = window.prompt('Optional note:', '') ?? '';
+    const ok = window.confirm(`Confirm commission payout\n\nAttendant: ${attendantName}\nAmount: KES ${formatMoney(amount)}\nMethod: ${paymentMethod || 'Cash'}\nReference: ${reference || '—'}\n\nThis will be recorded as a saved payout transaction.`);
+    if (!ok) return;
+    const idempotencyKey = (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `payout-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     setMarking(attendantId);
     try {
       const idToken = await getAuth().currentUser?.getIdToken();
       const res = await fetch('/api/admin/commissions/mark-paid', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
-        body: JSON.stringify({ attendantId, attendantName, amount: unpaid, periodLabel: 'ALL TIME', reason }),
+        body: JSON.stringify({ attendantId, attendantName, amount, periodLabel: 'ALL TIME', reason, paymentMethod: paymentMethod || 'Cash', reference, idempotencyKey }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Failed to record payout.');
-      toast({ title: 'Commission marked as paid', description: `${attendantName}: KES ${formatMoney(unpaid)} recorded.` });
+      const rec = body?.receipt || { attendant_name: attendantName, amount, payment_method: paymentMethod, reference, receipt_no: 'N/A', earned_total: 0, previously_paid: 0, outstanding_before: unpaid, outstanding_after: unpaid - amount };
+      setReceipt({ ...rec, cashierEmail: getAuth().currentUser?.email || '', createdAt: new Date().toISOString() });
+      toast({ title: body?.duplicate ? 'Payout already recorded' : 'Commission payout recorded', description: `${attendantName}: KES ${formatMoney(amount)} saved.` });
       await loadPayouts();
     } catch (e: any) {
       toast({ variant: 'destructive', title: 'Payout not recorded', description: e.message });
     } finally {
       setMarking(null);
     }
+  };
+
+  const printReceipt = () => {
+    const el = document.getElementById('cw-payout-receipt');
+    if (!el) { window.print(); return; }
+    const w = window.open('', '_blank', 'width=420,height=720');
+    if (!w) { window.print(); return; }
+    w.document.write(`<!doctype html><html><head><title>Commission Payout Receipt</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#111;max-width:360px;margin:0 auto}.row{display:flex;justify-content:space-between;gap:12px;margin:4px 0;font-size:12px}.hr{border-top:1px dashed #999;margin:10px 0}h2{margin:0;font-size:16px}.muted{color:#555;font-size:11px}.total{font-weight:700;font-size:14px}@media print{.no-print{display:none}}</style></head><body>${el.innerHTML}<div class="no-print" style="margin-top:12px"><button onclick="window.print()">Print</button></div></body></html>`);
+    w.document.close();
   };
 
   const ruleExample = useMemo(() => {
@@ -260,8 +284,58 @@ export function CommissionBreakdownPanel({
             <span>vehicles {breakdown.totals.vehicles}</span>
             {selectedAttendant !== 'all' && <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => setSelectedAttendant('all')}>Show all attendants</Button>}
           </div>
+          {payouts.length > 0 && (
+            <div className="border-t border-zinc-100 p-3">
+              <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-2">Payout history (reprint saved receipt)</p>
+              <div className="flex flex-wrap gap-2">
+                {payouts.slice(0, 8).map((p: any, i: number) => (
+                  <Button key={p.id || i} type="button" variant="outline" size="sm" className="text-[10px]" onClick={() => setReceipt({ ...p, attendant_name: p.attendantName, payment_method: p.paymentMethod, receipt_no: p.receiptNo, earned_total: p.earnedTotal, previously_paid: p.previouslyPaid, outstanding_before: p.outstandingBefore, outstanding_after: p.outstandingAfter, amount: p.amount, reference: p.reference, createdAt: p.createdAt, cashierEmail: '' })}>
+                    Reprint · {p.attendantName || 'Attendant'} · KES {formatMoney(p.amount)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      {receipt && (
+        <Card className="border-emerald-200 bg-emerald-50/30">
+          <CardHeader className="border-b border-emerald-100 py-4 flex-row items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-sm font-black uppercase tracking-widest text-emerald-800">Payout receipt (saved)</CardTitle>
+              <p className="text-[10px] text-emerald-700 mt-1">Generated from the saved payout record. Reprinting does not create another transaction.</p>
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" size="sm" onClick={printReceipt}>Print Receipt</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setReceipt(null)}>Close</Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4">
+            <div id="cw-payout-receipt" className="mx-auto max-w-sm rounded-lg border border-zinc-200 bg-white p-4 text-sm">
+              <h2 style={{margin:0,fontSize:16,fontWeight:700}}>Urban Auto Express</h2>
+              <div style={{color:'#555',fontSize:11}}>Car Wash Attendant Commission Payout Receipt</div>
+              <div style={{borderTop:'1px dashed #999',margin:'10px 0'}} />
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Receipt No</span><strong>{receipt.receipt_no || receipt.receiptNo || '—'}</strong></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Date/Time</span><span>{new Date(receipt.createdAt || Date.now()).toLocaleString()}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Cashier</span><span>{receipt.cashierEmail || '—'}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Attendant</span><strong>{receipt.attendant_name || receipt.attendantName || '—'}</strong></div>
+              <div style={{borderTop:'1px dashed #999',margin:'10px 0'}} />
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Total commission earned</span><span>KES {formatMoney(Number(receipt.earned_total ?? receipt.earnedTotal ?? 0))}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Previously paid</span><span>KES {formatMoney(Number(receipt.previously_paid ?? receipt.previouslyPaid ?? 0))}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Outstanding before payout</span><span>KES {formatMoney(Number(receipt.outstanding_before ?? receipt.outstandingBefore ?? 0))}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:13,fontWeight:700}}><span>This payout amount</span><span>KES {formatMoney(Number(receipt.amount || 0))}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Payment method</span><span>{receipt.payment_method || receipt.paymentMethod || '—'}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Reference</span><span>{receipt.reference || '—'}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Outstanding after payout</span><strong>KES {formatMoney(Number(receipt.outstanding_after ?? receipt.outstandingAfter ?? 0))}</strong></div>
+              <div style={{borderTop:'1px dashed #999',margin:'10px 0'}} />
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Status</span><strong>SUCCESSFUL PAYOUT</strong></div>
+              <div style={{color:'#555',fontSize:11,marginTop:10}}>Confirmation: commission payout recorded for the attendant named above.</div>
+              <div style={{color:'#555',fontSize:11,marginTop:16}}>Signature: ____________________________</div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="border-zinc-100">
         <CardHeader className="border-b border-zinc-100 py-4">

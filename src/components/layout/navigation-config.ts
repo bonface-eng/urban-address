@@ -86,7 +86,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { icon: Sparkles, label: 'Car Wash Services', href: '/admin/carwash-services', feature: 'carwash.services', superOnly: true },
       { icon: Truck, label: 'Suppliers', href: '/suppliers', feature: 'suppliers' },
       { icon: Car, label: 'Carwash Service Queue', href: '/carwash', feature: 'carwash.queue', unit: 'CARWASH' },
-      { icon: Activity, label: 'Attendant Performance', href: '/attendants', feature: 'carwash.attendant_performance', unit: 'CARWASH' },
+      { icon: Activity, label: 'Attendant Commissions', href: '/attendants', feature: 'carwash.attendant_performance', unit: 'CARWASH' },
     ],
   },
   {

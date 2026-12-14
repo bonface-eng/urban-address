@@ -86,10 +86,11 @@ export const ROLE_DEFAULTS: Record<string, Partial<Record<string, AccessLevel>>>
     dashboard: V, settings: V, pos: M, kds: V, sales_history: V, customers: V, petty_cash_finance: V,
   },
   CASHIER_CARWASH: {
-    'carwash.queue': M, 'carwash.services': V, 'carwash.attendant_performance': M,
+    // Car wash cashier: commission management only (no service/queue nav).
+    'carwash.attendant_performance': M,
     'carwash.commissions': M, 'carwash.commission_rates': M, 'carwash.commission_payouts': M,
     // Explicit denials override the CASHIER fallback below (car-wash data only).
-    petty_cash_finance: 'none',
+    'carwash.queue': 'none', 'carwash.services': 'none', petty_cash_finance: 'none',
   },
   STOREKEEPER: {
     dashboard: V, settings: V, inventory: M, 'inventory.cost_prices': V, services: M,
