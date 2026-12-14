@@ -9,6 +9,7 @@ import { useProfile } from '@/hooks/use-profile';
 import { useDoc, useDb, useUser } from '@/lib/data';
 import { doc } from '@/lib/db';
 import { getVisibleNavGroups } from './navigation-config';
+import { useFeatureAccess } from '@/hooks/use-feature-access';
 
 interface SidebarProps {
   isCollapsed: boolean;
@@ -27,14 +28,16 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
   }, [firestore, user]);
   const { data: permMap } = useDoc<Record<string, string[]>>(permissionsRef);
 
+  const { level: featureLevel } = useFeatureAccess();
   const visibleGroups = useMemo(
     () => getVisibleNavGroups({
       role,
       isSuperAdmin,
       assignedUnits: profile?.assignedUnits || [],
       permMap,
+      resolveFeature: featureLevel,
     }),
-    [role, isSuperAdmin, profile?.assignedUnits, permMap]
+    [role, isSuperAdmin, profile?.assignedUnits, permMap, featureLevel]
   );
 
   return (

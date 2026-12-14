@@ -17,6 +17,7 @@ import {
   SheetClose,
 } from '@/components/ui/sheet';
 import { getVisibleNavGroups, type NavItem } from './navigation-config';
+import { useFeatureAccess } from '@/hooks/use-feature-access';
 
 export function BottomNav() {
   const pathname = usePathname();
@@ -31,14 +32,16 @@ export function BottomNav() {
   }, [firestore, user]);
   const { data: permMap } = useDoc<Record<string, string[]>>(permissionsRef);
 
+  const { level: featureLevel } = useFeatureAccess();
   const visibleGroups = useMemo(
     () => getVisibleNavGroups({
       role,
       isSuperAdmin,
       assignedUnits: profile?.assignedUnits || [],
       permMap,
+      resolveFeature: featureLevel,
     }),
-    [role, isSuperAdmin, profile?.assignedUnits, permMap]
+    [role, isSuperAdmin, profile?.assignedUnits, permMap, featureLevel]
   );
 
   const allItems = visibleGroups.flatMap(group => group.items);

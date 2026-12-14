@@ -18,6 +18,8 @@ import {
   getRoleBaselinePaths,
   getRoleHomeRoute,
 } from '@/lib/role-routing';
+import { useFeatureAccess } from '@/hooks/use-feature-access';
+import { featureForPath } from '@/lib/feature-access';
 import Snowfall from 'react-snowfall';
 
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password'];
@@ -29,6 +31,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { role, isSuperAdmin, isEmployee, isKitchen, loading: profileLoading, profile } = useProfile();
+  const { level: featureLevel } = useFeatureAccess();
   const [mounted, setMounted] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const previousStaffPath = useRef<string | null>(null);
@@ -211,6 +214,12 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
       const baseline = getRoleBaselinePaths(role, isSuperAdmin, profile?.assignedUnits || []);
       if (baseline.includes('*')) return;
 
+      // Feature-access grants (e.g. car wash cashier -> Attendant Performance)
+      // can admit a page the role baseline does not list. Server/RLS checks
+      // still enforce the underlying data access.
+      const featureKey = featureForPath(pathname);
+      if (featureKey && featureLevel(featureKey) !== 'none') return;
+
       const allowedPaths = permMap ? permMap[role] || [] : [];
       const isExplicitlyAllowed = baseline.includes(pathname) || allowedPaths.includes(pathname);
 
@@ -249,7 +258,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         router.replace(roleHome);
       }
     }
-  }, [mounted, authLoading, profileLoading, user, role, pathname, router, isAuthRoute, isSuperAdmin, profile, permMap, isEmployee, isClientView, isIncomplete, isSetupPage, isKitchen, isPreviewMode]);
+  }, [mounted, authLoading, profileLoading, user, role, pathname, router, isAuthRoute, isSuperAdmin, profile, permMap, isEmployee, isClientView, isIncomplete, isSetupPage, isKitchen, isPreviewMode, featureLevel]);
 
   const toggleSidebar = () => {
     const newState = !sidebarCollapsed;
