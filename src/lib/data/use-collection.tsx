@@ -20,12 +20,21 @@ export function shouldPublishSnapshot(isFirstSnapshot: boolean, changedDocumentC
   return isFirstSnapshot || changedDocumentCount > 0;
 }
 
+type UseCollectionOptions = {
+  /** When true, do not emit a global permission-error event (caller handles/falls back). */
+  suppressPermissionEvent?: boolean;
+};
+
 /** Live query hook backed by Supabase Realtime (postgres_changes). */
-export function useCollection<T = DocumentData>(query: Query<any> | CollectionReference<any> | null) {
+export function useCollection<T = DocumentData>(
+  query: Query<any> | CollectionReference<any> | null,
+  options?: UseCollectionOptions
+) {
   const [data, setData] = useState<T[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FirestoreError | null>(null);
   const hasReceivedSnapshotRef = useRef(false);
+  const suppressPermissionEvent = options?.suppressPermissionEvent === true;
 
   useEffect(() => {
     let active = true;
@@ -62,7 +71,7 @@ export function useCollection<T = DocumentData>(query: Query<any> | CollectionRe
         (err) => {
           if (!active) return;
 
-          if (err.code === 'permission-denied') {
+          if (err.code === 'permission-denied' && !suppressPermissionEvent) {
             const segments = (query as any)._query?.path?.segments || [];
             const path = segments.length > 0 ? segments.join('/') : 'collection';
             errorEmitter.emit(
@@ -97,7 +106,7 @@ export function useCollection<T = DocumentData>(query: Query<any> | CollectionRe
         }
       }
     };
-  }, [query]);
+  }, [query, suppressPermissionEvent]);
 
   return { data, loading, error };
 }

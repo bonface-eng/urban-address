@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useDb, useCollection, useMemoSupabase, useUser } from '@/lib/data';
 import { collection, query, where } from '@/lib/db';
 import { useProfile } from '@/hooks/use-profile';
 import {
@@ -33,55 +33,83 @@ interface OverrideRow {
  * effect on the next realtime snapshot / session refresh.
  */
 export function useFeatureAccess() {
-  const { profile, role, isSuperAdmin } = useProfile();
-  const firestore = useDb();
+  const { profile, role, isSuperAdmin, loading: profileLoading } = useProfile();
+  const { user, loading: authLoading } = useUser();
+  const db = useDb();
+  const canQuery = !!db && !!user?.uid && !authLoading;
+  const warnedRef = useRef(false);
 
-  const defaultsQuery = useMemoSupabase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, 'feature_access_defaults'));
-  }, [firestore]);
-  const { data: defaultsRows } = useCollection<DefaultsRow>(defaultsQuery);
-
-  const userId = profile?.uid || profile?.id || null;
+  // Query only when authenticated. Suppress global "Access Restricted" toasts:
+  // these are background config reads and the resolver falls back to safe code
+  // defaults. Real access is still enforced by server/RLS on actual actions.
+  const defaultsQuery = useMemoSupabase(
+    () => (canQuery ? collection(db!, 'feature_access_defaults') : null),
+    [db, canQuery]
+  );
   const overridesQuery = useMemoSupabase(() => {
-    if (!firestore || !userId) return null;
-    return query(collection(firestore, 'feature_access_overrides'), where('user_id', '==', userId));
-  }, [firestore, userId]);
-  const { data: overrideRows } = useCollection<OverrideRow>(overridesQuery);
+    // Overrides are keyed by profile id (FK -> profiles.id). Only query when
+    // the signed-in user's profile id is known to avoid mismatched/early reads.
+    if (!canQuery || !profile?.id) return null;
+    return query(collection(db!, 'feature_access_overrides'), where('user_id', '==', profile.id));
+  }, [db, canQuery, profile?.id]);
 
-  const subject: FeatureAccessSubject = useMemo(() => ({
-    userId,
-    role: role || profile?.role,
-    isSuperAdmin,
-    status: profile?.status,
-    disabled: profile?.disabled,
-    assignedUnits: profile?.assignedUnits || [],
-  }), [userId, role, profile, isSuperAdmin]);
+  const { data: defaultsRows, loading: defaultsLoading, error: defaultsError } = useCollection<DefaultsRow>(defaultsQuery, { suppressPermissionEvent: true });
+  const { data: overrideRows, loading: overridesLoading, error: overridesError } = useCollection<OverrideRow>(overridesQuery, { suppressPermissionEvent: true });
 
-  const maps: FeatureLevelMaps = useMemo(() => {
-    const defaults: Record<string, Partial<Record<string, AccessLevel>>> = {};
+  useEffect(() => {
+    const err = defaultsError || overridesError;
+    if (!err || warnedRef.current) return;
+    warnedRef.current = true;
+    // Diagnostic only; do not surface as a blocking auth failure.
+    console.warn('[FEATURE_ACCESS] Permission/config read failed; using safe code defaults.', err);
+  }, [defaultsError, overridesError]);
+
+  const maps = useMemo<FeatureLevelMaps | undefined>(() => {
+    if (!defaultsRows && !overrideRows) return undefined;
+    const defaults: FeatureLevelMaps['defaults'] = {};
     for (const row of defaultsRows || []) {
-      if (!row.role || !row.feature_key) continue;
-      (defaults[row.role] ??= {})[row.feature_key] = row.level;
+      if (!row?.role || !row?.feature_key) continue;
+      (defaults[row.role] ||= {})[row.feature_key] = row.level;
     }
-    const overrides: Record<string, AccessLevel> = {};
+    const overrides: FeatureLevelMaps['overrides'] = {};
     for (const row of overrideRows || []) {
-      if (row.feature_key) overrides[row.feature_key] = row.level;
+      if (!row?.feature_key) continue;
+      overrides[row.feature_key] = row.level;
     }
-    return {
-      defaults: defaultsRows && defaultsRows.length > 0 ? defaults : undefined,
-      overrides: overrideRows && overrideRows.length > 0 ? overrides : undefined,
-    };
+    return { defaults, overrides };
   }, [defaultsRows, overrideRows]);
 
-  const level = useMemo(
-    () => (featureKey: string) => resolveFeatureAccess(subject, featureKey, maps),
-    [subject, maps],
-  );
-  const has = useMemo(
-    () => (featureKey: string, min: AccessLevel = 'view') => level(featureKey) !== 'none' && (min === 'view' || level(featureKey) === 'manage'),
-    [level],
-  );
+  const subject = useMemo<FeatureAccessSubject | null>(() => {
+    if (!profile && !role) return null;
+    return {
+      role,
+      isSuperAdmin,
+      disabled: profile?.disabled ?? undefined,
+      status: profile?.status ?? null,
+      assignedUnits: profile?.assignedUnits ?? null,
+    };
+  }, [profile, role, isSuperAdmin]);
 
-  return { subject, level, has, defaults: maps.defaults, overrides: maps.overrides };
+  const level = useCallback((featureKey: string): AccessLevel => {
+    if (!subject) return 'none';
+    return resolveFeatureAccess(subject, featureKey, maps);
+  }, [subject, maps]);
+
+  const has = useCallback((featureKey: string, minLevel: AccessLevel = 'view') => {
+    const l = level(featureKey);
+    return minLevel === 'manage' ? l === 'manage' : l !== 'none';
+  }, [level]);
+  const canView = useCallback((featureKey: string) => has(featureKey, 'view'), [has]);
+  const canManage = useCallback((featureKey: string) => has(featureKey, 'manage'), [has]);
+
+  return {
+    level,
+    canView,
+    canManage,
+    has,
+    // This hook reads feature config (defaults + own overrides). "Ready" means
+    // the initial read completed (data or safe fallback) so the UI can render.
+    loading: profileLoading || authLoading || defaultsLoading || (!!user?.uid && !!profile?.id && overridesLoading),
+    subject,
+  };
 }

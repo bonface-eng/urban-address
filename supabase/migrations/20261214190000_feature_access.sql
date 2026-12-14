@@ -254,6 +254,11 @@ $$;
 GRANT EXECUTE ON FUNCTION public.has_feature(text, text)
 TO authenticated;
 
+-- Table privileges (RLS remains the row-level authority). Missing GRANTs cause
+-- PostgREST 403 "permission denied for table" for authenticated users.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.feature_access_defaults TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.feature_access_overrides TO authenticated;
+
 COMMIT;
 
 -- TXN 5: seed role defaults (mirrors src/lib/feature-access.ts). Idempotent.

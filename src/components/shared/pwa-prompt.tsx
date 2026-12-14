@@ -17,29 +17,37 @@ export function PWAPrompt() {
       const userAgent = typeof window !== 'undefined' ? navigator.userAgent : '';
       return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
     };
-    
-    setIsMobile(checkMobile());
+
+    const mobile = checkMobile();
+    setIsMobile(mobile);
+
+    let showTimer: ReturnType<typeof setTimeout> | null = null;
 
     const handleBeforeInstallPrompt = (e: Event) => {
+      // Only intercept when we provide a custom install UI. On desktop (or when
+      // we won't show the prompt) let the browser handle the event normally so we
+      // don't trigger "preventDefault() called but prompt() never called".
+      if (!mobile) return;
+      if (window.matchMedia('(display-mode: standalone)').matches) return;
+
       e.preventDefault();
       setDeferredPrompt(e);
-      
-      // Check if already installed
-      if (window.matchMedia('(display-mode: standalone)').matches) {
-        return;
-      }
+      showTimer = setTimeout(() => setIsVisible(true), 5000);
+    };
 
-      // Show prompt after a delay if on mobile
-      if (checkMobile()) {
-        const timer = setTimeout(() => setIsVisible(true), 5000);
-        return () => clearTimeout(timer);
-      }
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsVisible(false);
+      if (showTimer) clearTimeout(showTimer);
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      if (showTimer) clearTimeout(showTimer);
     };
   }, []);
 
