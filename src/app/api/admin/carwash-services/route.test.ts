@@ -6,6 +6,7 @@ const mockGetSupabaseAdminClient = vi.fn();
 
 vi.mock('@/lib/admin-auth', () => ({
   authorizeAdminRequest: (...args: any[]) => mockAuthorizeAdminRequest(...args),
+  authorizeFeatureRequest: vi.fn(async () => null),
 }));
 
 vi.mock('@/lib/supabase/admin', () => ({

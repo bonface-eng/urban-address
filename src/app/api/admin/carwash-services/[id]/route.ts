@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authorizeAdminRequest } from '@/lib/admin-auth';
+import { authorizeAdminRequest, authorizeFeatureRequest } from '@/lib/admin-auth';
 import {
   mapCarWashServiceToRow,
   mapRowToCarWashService,
@@ -14,11 +14,6 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const caller = await authorizeAdminRequest(req, { allowManagers: true });
-  if (!caller) {
-    return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
-  }
-
   const { id } = await context.params;
   if (!id) {
     return NextResponse.json({ error: 'Service ID is required.' }, { status: 400 });
@@ -28,6 +23,68 @@ export async function PATCH(
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    }
+
+    // Commission-rate-only update: requires carwash.commission_rates manage
+    // (admin/manager always; car-wash cashier by default), a reason, and is
+    // traced in admin_action_log before the change is applied.
+    const rateKeys = Object.keys(body);
+    const isRateOnly = rateKeys.length > 0 &&
+      rateKeys.every((k) => ['commission', 'commissionNightShift', 'commissionReason'].includes(k)) &&
+      (body.commission !== undefined || body.commissionNightShift !== undefined);
+    if (isRateOnly) {
+      const featureCaller = await authorizeFeatureRequest(req, 'carwash.commission_rates', 'manage');
+      if (!featureCaller) {
+        return NextResponse.json({ error: 'Commission rate access required.' }, { status: 403 });
+      }
+      const reason = String(body.commissionReason || '').trim();
+      if (!reason) {
+        return NextResponse.json({ error: 'A reason is required for commission rate changes.' }, { status: 400 });
+      }
+      const newCommission = body.commission !== undefined ? Number(body.commission) : undefined;
+      const newNight = body.commissionNightShift !== undefined ? Number(body.commissionNightShift) : undefined;
+      if ((newCommission !== undefined && (!Number.isFinite(newCommission) || newCommission < 0 || newCommission > 100)) ||
+          (newNight !== undefined && (!Number.isFinite(newNight) || newNight < 0 || newNight > 100))) {
+        return NextResponse.json({ error: 'Commission rates must be between 0 and 100.' }, { status: 400 });
+      }
+      const supabaseForRate = getSupabaseAdminClient();
+      const { data: existing, error: fetchError } = await supabaseForRate
+        .from('carwash_services').select('*').eq('id', id).maybeSingle();
+      if (fetchError) return NextResponse.json({ error: fetchError.message }, { status: 500 });
+      if (!existing) return NextResponse.json({ error: 'Service not found.' }, { status: 404 });
+      const { error: logError } = await supabaseForRate.from('admin_action_log').insert({
+        actor_id: featureCaller.uid,
+        actor_email: featureCaller.email,
+        action: 'COMMISSION_RATE_CHANGE',
+        target_type: 'carwash_service',
+        target_id: id,
+        snapshot: {
+          actor_role: featureCaller.role,
+          reason,
+          old_commission: existing.commission,
+          new_commission: newCommission ?? existing.commission,
+          old_night_shift: existing.commission_night_shift,
+          new_night_shift: newNight ?? existing.commission_night_shift,
+        },
+      });
+      if (logError) {
+        return NextResponse.json(
+          { error: 'Admin action log unavailable. Apply the feature access migration before changing rates.' },
+          { status: 503 },
+        );
+      }
+      const rateUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (newCommission !== undefined) rateUpdates.commission = newCommission;
+      if (newNight !== undefined) rateUpdates.commission_night_shift = newNight;
+      const { data: updated, error: updateError } = await supabaseForRate
+        .from('carwash_services').update(rateUpdates).eq('id', id).select('*').single();
+      if (updateError) return NextResponse.json({ error: updateError.message }, { status: 400 });
+      return NextResponse.json({ service: mapRowToCarWashService(updated), rateChanged: true });
+    }
+
+    const caller = await authorizeAdminRequest(req, { allowManagers: true });
+    if (!caller) {
+      return NextResponse.json({ error: 'Admin privileges required.' }, { status: 403 });
     }
 
     const supabase = getSupabaseAdminClient();

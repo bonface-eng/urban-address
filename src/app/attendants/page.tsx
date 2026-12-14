@@ -68,6 +68,8 @@ import { useDb, useCollection } from '@/lib/data';
 import { collection, query, where, doc, addDoc, updateDoc } from '@/lib/db';
 import { UserProfile, CarwashJob } from '@/lib/types';
 import { useProfile } from '@/hooks/use-profile';
+import { useFeatureAccess } from '@/hooks/use-feature-access';
+import { CommissionBreakdownPanel } from '@/components/carwash/commission-breakdown-panel';
 import { toast } from '@/hooks/use-toast';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { adminCreateUser, adminDeleteUser } from '@/lib/actions';
@@ -78,6 +80,7 @@ import { sumMoney } from '@/lib/money';
 export default function AttendantsPage() {
   const firestore = useDb();
   const { profile, isSuperAdmin } = useProfile();
+  const { has: hasFeature } = useFeatureAccess();
   const [searchTerm, setSearchTerm] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -548,6 +551,22 @@ export default function AttendantsPage() {
          </AlertDialogContent>
       </AlertDialog>
 
+
+      {(isSuperAdmin || hasFeature('carwash.commissions','view') || hasFeature('carwash.attendant_performance','view')) && (
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-lg font-black tracking-tight">Commissions & vehicle breakdown</h2>
+            <p className="text-xs text-zinc-500">Ledger-based commissions (deduped). Shows how each vehicle washed earns commission.</p>
+          </div>
+          <CommissionBreakdownPanel
+            jobs={(filteredJobsByTime as any) || []}
+            services={[] as any}
+            orders={[] as any}
+            canPayout={isSuperAdmin || hasFeature('carwash.commission_payouts','manage')}
+            canManageRates={isSuperAdmin || hasFeature('carwash.commission_rates','manage')}
+          />
+        </div>
+      )}
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
          <DialogContent className="max-h-[92dvh] w-[calc(100vw-1rem)] max-w-md overflow-y-auto border-none bg-transparent p-0 shadow-none">
             <div className="sr-only">
