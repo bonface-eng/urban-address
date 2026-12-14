@@ -117,7 +117,8 @@ export function canRoleAccessUnitPath(
     '/store': ['CASHIER', 'STOREKEEPER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
     '/carwash/pos': ['CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
     '/carwash': ['ATTENDANT', 'CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
-    '/attendants': ['ATTENDANT', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    // CASHIER_CARWASH (CASHIER assigned to CARWASH) needs attendant commissions.
+    '/attendants': ['ATTENDANT', 'CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
     '/kds': ['KITCHEN', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
   };
   return allowedRoles[path]?.includes(upperRole) ?? false;

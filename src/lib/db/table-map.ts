@@ -378,7 +378,9 @@ export function rowToDocument<T = Record<string, any>>(
   }
 
   if (resolved.table === 'profiles') {
-    out.id = row.uid || row.id;
+    // Keep the real profiles.id (UUID PK, auth user id) as id for FK lookups
+    // (feature_access_overrides, etc.). Preserve uid separately for legacy compat.
+    out.id = row.id || row.uid;
     out.uid = row.uid || row.id;
   } else if (resolved.table === 'admins') {
     out.id = row.email;

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useDb, useUser, useAuth } from '@/lib/data';
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, addDoc, onSnapshot } from '@/lib/db';
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, addDoc, onSnapshot } from '@/lib/db';
 import { signInWithEmailAndPassword, signInWithCustomToken, signOut, GoogleAuthProvider, signInWithPopup } from '@/lib/db';
 import { POSTerminal, RegisterSession, UserProfile, BusinessUnit } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
@@ -126,20 +126,27 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
     setActiveTerminal(null);
     setActiveRegisterSession(null);
 
-    unsubscribeProfile = onSnapshot(doc(firestore, 'users', user.uid), (uSnap) => {
-      if (uSnap.exists()) {
-        const safeProfile = { ...uSnap.data() };
-        delete safeProfile.masterKey;
-        delete safeProfile.pin;
-        setActiveCashier({ ...safeProfile, uid: uSnap.id } as UserProfile);
-      } else {
-        setActiveCashier(null);
+    // Resolve by Supabase auth UUID (profiles.id) to avoid legacy uid mismatch.
+    const profileLookupId = user.id || user.uid;
+    unsubscribeProfile = onSnapshot(
+      query(collection(firestore, 'users'), where('id', '==', profileLookupId)),
+      (snap) => {
+        const profileDoc = snap.docs[0];
+        if (profileDoc?.exists()) {
+          const safeProfile = { ...profileDoc.data() };
+          delete (safeProfile as any).masterKey;
+          delete (safeProfile as any).pin;
+          setActiveCashier({ ...safeProfile, uid: (safeProfile as any).uid || profileDoc.id } as UserProfile);
+        } else {
+          setActiveCashier(null);
+        }
+        setLoading(false);
+      },
+      (err) => {
+        console.error('[TERMINAL] Cashier profile subscription failed:', err);
+        setLoading(false);
       }
-      setLoading(false);
-    }, (err) => {
-      console.error('[TERMINAL] Cashier profile subscription failed:', err);
-      setLoading(false);
-    });
+    );
 
     if (terminalId) {
       unsubscribeTerminal = onSnapshot(doc(firestore, 'pos_terminals', terminalId), (terminalSnap) => {
@@ -208,8 +215,9 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
     if (!auth || !firestore) return false;
     try {
       const cred = await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), pass);
-      const userRef = doc(firestore, 'users', cred.user.uid);
-      const uDoc = await getDoc(userRef);
+      const lookupId = cred.user.id || cred.user.uid;
+      const byId = await getDocs(query(collection(firestore, 'users'), where('id', '==', lookupId)));
+      const uDoc = byId.docs[0] || await getDoc(doc(firestore, 'users', lookupId));
       
       if (uDoc.exists()) {
         const safeProfile = { ...uDoc.data() };
@@ -252,8 +260,9 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       
-      const userRef = doc(firestore, 'users', result.user.uid);
-      const uDoc = await getDoc(userRef);
+      const lookupId = result.user.id || result.user.uid;
+      const byId = await getDocs(query(collection(firestore, 'users'), where('id', '==', lookupId)));
+      const uDoc = byId.docs[0] || await getDoc(doc(firestore, 'users', lookupId));
       
       if (uDoc.exists()) {
         const safeProfile = { ...uDoc.data() };

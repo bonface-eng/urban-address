@@ -72,6 +72,12 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
               <div key={i} className={cn('h-10 animate-pulse rounded-md bg-zinc-100', isCollapsed ? 'mx-auto w-10' : 'w-full')} />
             ))}
           </div>
+        ) : visibleGroups.length === 0 ? (
+          !isCollapsed ? (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-xs text-amber-800">
+              No workspace features are available for this account yet. If this is unexpected, refresh or contact an administrator.
+            </div>
+          ) : null
         ) : visibleGroups.map(group => (
           <section key={group.title} aria-label={group.title} className="space-y-1.5">
             {!isCollapsed && (
