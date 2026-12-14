@@ -176,6 +176,7 @@ export function hasFeatureAccess(
 /** Route path -> feature key (first match wins; specific before general). */
 export const FEATURE_BY_PATH: Array<[string, string]> = [
   ['/admin/action-log', 'admin.action_log'],
+  ['/admin/feature-access', 'staff_registry'],
   ['/admin/carwash-services', 'carwash.services'],
   ['/admin/loyalty', 'loyalty'],
   ['/admin/payroll', 'payroll'],

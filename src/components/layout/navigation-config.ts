@@ -103,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { icon: HardDrive, label: 'Database & System Health', href: '/admin/database', feature: 'system_health' },
       { icon: AlertCircle, label: 'System Errors', href: '/admin/system-errors', feature: 'system_errors', superOnly: true },
       { icon: ShieldCheck, label: 'Access Matrix', href: '/admin', feature: 'access_matrix', superOnly: true },
+      { icon: ScrollText, label: 'Feature Access', href: '/admin/feature-access', feature: 'staff_registry', superOnly: true },
       { icon: Mail, label: 'Email Communications', href: '/admin/email', feature: 'email', superOnly: true },
       { icon: TelegramIcon, label: 'Telegram Management', href: '/admin/telegram', feature: 'telegram', superOnly: true },
       { icon: Building2, label: 'Branches & Locations', href: '/admin/branches', feature: 'branches', superOnly: true },
