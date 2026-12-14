@@ -28,7 +28,7 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
   }, [firestore, user]);
   const { data: permMap } = useDoc<Record<string, string[]>>(permissionsRef);
 
-  const { level: featureLevel } = useFeatureAccess();
+  const { level: featureLevel, loading: accessLoading } = useFeatureAccess();
   const visibleGroups = useMemo(
     () => getVisibleNavGroups({
       role,
@@ -66,7 +66,13 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
       </div>
 
       <nav aria-label="Desktop navigation" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-4">
-        {visibleGroups.map(group => (
+        {visibleGroups.length === 0 && accessLoading ? (
+          <div className="space-y-2 px-2" aria-label="Loading navigation">
+            {[0,1,2,3,4].map((i) => (
+              <div key={i} className={cn('h-10 animate-pulse rounded-md bg-zinc-100', isCollapsed ? 'mx-auto w-10' : 'w-full')} />
+            ))}
+          </div>
+        ) : visibleGroups.map(group => (
           <section key={group.title} aria-label={group.title} className="space-y-1.5">
             {!isCollapsed && (
               <h2 className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">

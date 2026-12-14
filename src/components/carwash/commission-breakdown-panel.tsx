@@ -142,7 +142,7 @@ export function CommissionBreakdownPanel({
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Failed to record payout.');
       const rec = body?.receipt || { attendant_name: attendantName, amount, payment_method: paymentMethod, reference, receipt_no: 'N/A', earned_total: 0, previously_paid: 0, outstanding_before: unpaid, outstanding_after: unpaid - amount };
-      setReceipt({ ...rec, cashierEmail: getAuth().currentUser?.email || '', createdAt: new Date().toISOString() });
+      setReceipt({ ...rec, cashierEmail: rec.actor_email || getAuth().currentUser?.email || '', createdAt: rec.processed_at || new Date().toISOString() });
       toast({ title: body?.duplicate ? 'Payout already recorded' : 'Commission payout recorded', description: `${attendantName}: KES ${formatMoney(amount)} saved.` });
       await loadPayouts();
     } catch (e: any) {
@@ -289,7 +289,7 @@ export function CommissionBreakdownPanel({
               <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-2">Payout history (reprint saved receipt)</p>
               <div className="flex flex-wrap gap-2">
                 {payouts.slice(0, 8).map((p: any, i: number) => (
-                  <Button key={p.id || i} type="button" variant="outline" size="sm" className="text-[10px]" onClick={() => setReceipt({ ...p, attendant_name: p.attendantName, payment_method: p.paymentMethod, receipt_no: p.receiptNo, earned_total: p.earnedTotal, previously_paid: p.previouslyPaid, outstanding_before: p.outstandingBefore, outstanding_after: p.outstandingAfter, amount: p.amount, reference: p.reference, createdAt: p.createdAt, cashierEmail: '' })}>
+                  <Button key={p.id || i} type="button" variant="outline" size="sm" className="text-[10px]" onClick={() => setReceipt({ ...p, attendant_name: p.attendantName, payment_method: p.paymentMethod, receipt_no: p.receiptNo, earned_total: p.earnedTotal, previously_paid: p.previouslyPaid, outstanding_before: p.outstandingBefore, outstanding_after: p.outstandingAfter, amount: p.amount, reference: p.reference, createdAt: p.createdAt, cashierEmail: p.actorEmail || '' })}>
                     Reprint · {p.attendantName || 'Attendant'} · KES {formatMoney(p.amount)}
                   </Button>
                 ))}
@@ -318,7 +318,7 @@ export function CommissionBreakdownPanel({
               <div style={{borderTop:'1px dashed #999',margin:'10px 0'}} />
               <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Receipt No</span><strong>{receipt.receipt_no || receipt.receiptNo || '—'}</strong></div>
               <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Date/Time</span><span>{new Date(receipt.createdAt || Date.now()).toLocaleString()}</span></div>
-              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Cashier</span><span>{receipt.cashierEmail || '—'}</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Processed by (Cashier)</span><span>{receipt.cashierEmail || receipt.actor_email || receipt.actorEmail || '—'}</span></div>
               <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Attendant</span><strong>{receipt.attendant_name || receipt.attendantName || '—'}</strong></div>
               <div style={{borderTop:'1px dashed #999',margin:'10px 0'}} />
               <div style={{display:'flex',justifyContent:'space-between',fontSize:12}}><span>Total commission earned</span><span>KES {formatMoney(Number(receipt.earned_total ?? receipt.earnedTotal ?? 0))}</span></div>

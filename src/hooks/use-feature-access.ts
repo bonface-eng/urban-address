@@ -81,6 +81,9 @@ export function useFeatureAccess() {
 
   const subject = useMemo<FeatureAccessSubject | null>(() => {
     if (!profile && !role) return null;
+    // Build from role/profile. When profile is still loading we still resolve
+    // from code defaults by role so the workspace nav doesn't go empty; once the
+    // profile loads, disabled/status/unit restrictions are applied.
     return {
       role,
       isSuperAdmin,

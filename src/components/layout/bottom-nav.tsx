@@ -32,7 +32,7 @@ export function BottomNav() {
   }, [firestore, user]);
   const { data: permMap } = useDoc<Record<string, string[]>>(permissionsRef);
 
-  const { level: featureLevel } = useFeatureAccess();
+  const { level: featureLevel, loading: accessLoading } = useFeatureAccess();
   const visibleGroups = useMemo(
     () => getVisibleNavGroups({
       role,
@@ -72,7 +72,9 @@ export function BottomNav() {
       aria-label="Mobile primary navigation"
       className="fixed inset-x-0 bottom-0 z-[60] flex h-[calc(4.25rem+env(safe-area-inset-bottom))] items-center justify-around border-t border-zinc-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_28px_rgba(0,0,0,0.06)] backdrop-blur md:hidden"
     >
-      {primaryItems.map(item => {
+      {primaryItems.length === 0 && accessLoading ? (
+        [0,1,2].map((i) => <div key={i} className="mx-2 h-8 flex-1 animate-pulse rounded-md bg-zinc-100" />)
+      ) : primaryItems.map(item => {
         const Icon = item.icon;
         const active = isActive(item.href);
         return (

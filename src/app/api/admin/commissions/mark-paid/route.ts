@@ -68,6 +68,7 @@ export async function POST(req: NextRequest) {
     const receiptNo = `CWP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const snapshot = {
       actor_role: caller.role,
+      actor_email: caller.email || '',
       attendant_id: attendantId,
       attendant_name: attendantName,
       amount,
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
       outstanding_before: outstanding,
       outstanding_after: sumMoney([outstanding, -amount]),
       period: String(body?.periodLabel || ''),
+      processed_at: new Date().toISOString(),
     };
 
     const { error } = await supabase.from('admin_action_log').insert({

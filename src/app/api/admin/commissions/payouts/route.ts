@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
       amount: Number(row.snapshot?.amount) || 0,
       period: String(row.snapshot?.period || ''),
       actorRole: String(row.snapshot?.actor_role || ''),
+      actorEmail: String(row.snapshot?.actor_email || ''),
       createdAt: row.created_at,
       receiptNo: String(row.snapshot?.receipt_no || ''),
       paymentMethod: String(row.snapshot?.payment_method || ''),
@@ -41,7 +42,6 @@ export async function GET(req: NextRequest) {
       previouslyPaid: Number(row.snapshot?.previously_paid) || 0,
       outstandingBefore: Number(row.snapshot?.outstanding_before) || 0,
       outstandingAfter: Number(row.snapshot?.outstanding_after) || 0,
-      actorEmail: String(row.actor_id || ''),
     }));
     return NextResponse.json({ payouts });
   } catch (err) {
