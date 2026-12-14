@@ -43,6 +43,8 @@ export type NavItem = {
   href: string;
   superOnly?: boolean;
   unit?: 'LOUNGE' | 'STORE' | 'CARWASH';
+  /** Feature registry key (lib/feature-access.ts) gating this item. */
+  feature?: string;
 };
 
 export type NavGroup = {
@@ -58,60 +60,61 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Operations',
     items: [
-      { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
-      { icon: UserCircle, label: 'Profile & Settings', href: '/settings' },
-      { icon: ChefHat, label: 'Kitchen Board', href: '/kds', unit: 'LOUNGE' },
-      { icon: Coffee, label: 'Lounge POS', href: '/lounge', unit: 'LOUNGE' },
-      { icon: Store, label: 'Store POS', href: '/store', unit: 'STORE' },
-      { icon: MonitorPlay, label: 'Carwash POS', href: '/carwash/pos', unit: 'CARWASH' },
+      { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard', feature: 'dashboard' },
+      { icon: UserCircle, label: 'Profile & Settings', href: '/settings', feature: 'settings' },
+      { icon: ChefHat, label: 'Kitchen Board', href: '/kds', feature: 'kds', unit: 'LOUNGE' },
+      { icon: Coffee, label: 'Lounge POS', href: '/lounge', feature: 'pos', unit: 'LOUNGE' },
+      { icon: Store, label: 'Store POS', href: '/store', feature: 'pos', unit: 'STORE' },
+      { icon: MonitorPlay, label: 'Carwash POS', href: '/carwash/pos', feature: 'pos', unit: 'CARWASH' },
     ],
   },
   {
     title: 'Sales & Finance',
     items: [
-      { icon: ClipboardList, label: 'Sales History', href: '/sales-history' },
-      { icon: Contact, label: 'Customers', href: '/customers' },
-      { icon: Receipt, label: 'Petty Cash & Finance', href: '/finance' },
-      { icon: BarChart3, label: 'Business Reports', href: '/reports' },
-      { icon: ShieldAlert, label: 'Fraud & Security', href: '/reports/fraud' },
-      { icon: Award, label: 'Loyalty Reconciliation', href: '/admin/loyalty' },
+      { icon: ClipboardList, label: 'Sales History', href: '/sales-history', feature: 'sales_history' },
+      { icon: Contact, label: 'Customers', href: '/customers', feature: 'customers' },
+      { icon: Receipt, label: 'Petty Cash & Finance', href: '/finance', feature: 'petty_cash_finance' },
+      { icon: BarChart3, label: 'Business Reports', href: '/reports', feature: 'business_reports' },
+      { icon: ShieldAlert, label: 'Fraud & Security', href: '/reports/fraud', feature: 'fraud_security' },
+      { icon: Award, label: 'Loyalty Reconciliation', href: '/admin/loyalty', feature: 'loyalty' },
     ],
   },
   {
     title: 'Inventory & Service',
     items: [
-      { icon: Package, label: 'Inventory', href: '/inventory' },
-      { icon: Sparkles, label: 'Car Wash Services', href: '/admin/carwash-services', superOnly: true },
-      { icon: Truck, label: 'Suppliers', href: '/suppliers' },
-      { icon: Car, label: 'Carwash Service Queue', href: '/carwash', unit: 'CARWASH' },
-      { icon: Activity, label: 'Attendant Performance', href: '/attendants', unit: 'CARWASH' },
+      { icon: Package, label: 'Inventory', href: '/inventory', feature: 'inventory' },
+      { icon: Sparkles, label: 'Car Wash Services', href: '/admin/carwash-services', feature: 'carwash.services', superOnly: true },
+      { icon: Truck, label: 'Suppliers', href: '/suppliers', feature: 'suppliers' },
+      { icon: Car, label: 'Carwash Service Queue', href: '/carwash', feature: 'carwash.queue', unit: 'CARWASH' },
+      { icon: Activity, label: 'Attendant Performance', href: '/attendants', feature: 'carwash.attendant_performance', unit: 'CARWASH' },
     ],
   },
   {
     title: 'People',
     items: [
-      { icon: Users, label: 'Staff Registry', href: '/employees' },
-      { icon: Banknote, label: 'Staff Payroll', href: '/admin/payroll' },
+      { icon: Users, label: 'Staff Registry', href: '/employees', feature: 'staff_registry' },
+      { icon: Banknote, label: 'Staff Payroll', href: '/admin/payroll', feature: 'payroll' },
     ],
   },
   {
     title: 'Administration',
     items: [
-      { icon: Bot, label: 'Business Intelligence', href: '/admin/intelligence' },
-      { icon: HardDrive, label: 'Database & System Health', href: '/admin/database' },
-      { icon: AlertCircle, label: 'System Errors', href: '/admin/system-errors', superOnly: true },
-      { icon: ShieldCheck, label: 'Access Matrix', href: '/admin', superOnly: true },
-      { icon: Mail, label: 'Email Communications', href: '/admin/email', superOnly: true },
-      { icon: TelegramIcon, label: 'Telegram Management', href: '/admin/telegram', superOnly: true },
-      { icon: Building2, label: 'Branches & Locations', href: '/admin/branches', superOnly: true },
-      { icon: MonitorPlay, label: 'Digital Menu Display', href: '/admin/digital-menu', superOnly: true },
-      { icon: Smartphone, label: 'App Release Manager', href: '/admin/app-manager', superOnly: true },
-      { icon: ImageIcon, label: 'Asset Library', href: '/admin/assets', superOnly: true },
-      { icon: MonitorCheck, label: 'Live Audio Support', href: '/admin/live-audio' },
+      { icon: Bot, label: 'Business Intelligence', href: '/admin/intelligence', feature: 'intelligence' },
+      { icon: HardDrive, label: 'Database & System Health', href: '/admin/database', feature: 'system_health' },
+      { icon: AlertCircle, label: 'System Errors', href: '/admin/system-errors', feature: 'system_errors', superOnly: true },
+      { icon: ShieldCheck, label: 'Access Matrix', href: '/admin', feature: 'access_matrix', superOnly: true },
+      { icon: ScrollText, label: 'Feature Access', href: '/admin/feature-access', feature: 'staff_registry', superOnly: true },
+      { icon: Mail, label: 'Email Communications', href: '/admin/email', feature: 'email', superOnly: true },
+      { icon: TelegramIcon, label: 'Telegram Management', href: '/admin/telegram', feature: 'telegram', superOnly: true },
+      { icon: Building2, label: 'Branches & Locations', href: '/admin/branches', feature: 'branches', superOnly: true },
+      { icon: MonitorPlay, label: 'Digital Menu Display', href: '/admin/digital-menu', feature: 'digital_menu', superOnly: true },
+      { icon: Smartphone, label: 'App Release Manager', href: '/admin/app-manager', feature: 'app_releases', superOnly: true },
+      { icon: ImageIcon, label: 'Asset Library', href: '/admin/assets', feature: 'assets', superOnly: true },
+      { icon: MonitorCheck, label: 'Live Audio Support', href: '/admin/live-audio', feature: 'live_audio' },
       { icon: ScrollText, label: 'Admin Activity Log', href: '/admin/action-log', superOnly: true },
-      { icon: MessageSquare, label: 'Support Inbox', href: '/admin/support' },
-      { icon: FileText, label: 'OS Documents', href: '/admin/documents' },
-      { icon: BookOpen, label: 'Help Guide', href: '/admin/help' },
+      { icon: MessageSquare, label: 'Support Inbox', href: '/admin/support', feature: 'support' },
+      { icon: FileText, label: 'OS Documents', href: '/admin/documents', feature: 'documents' },
+      { icon: BookOpen, label: 'Help Guide', href: '/admin/help', feature: 'help' },
     ],
   },
 ];
@@ -121,6 +124,10 @@ export type NavigationAccess = {
   isSuperAdmin: boolean;
   assignedUnits?: string[];
   permMap?: Record<string, string[]> | null;
+  /** Feature-access resolver (lib/feature-access.ts); when provided, an item
+   *  whose feature resolves to "none" is hidden, and a granted feature
+   *  (view/manage) can surface an item the baseline list would hide. */
+  resolveFeature?: (featureKey: string) => 'none' | 'view' | 'manage';
 };
 
 export function getVisibleNavGroups({
@@ -128,6 +135,7 @@ export function getVisibleNavGroups({
   isSuperAdmin,
   assignedUnits = [],
   permMap,
+  resolveFeature,
 }: NavigationAccess): NavGroup[] {
   if (!role && !isSuperAdmin) return [];
 
@@ -148,6 +156,13 @@ export function getVisibleNavGroups({
   return NAV_GROUPS.map(group => ({
     ...group,
     items: group.items.filter(item => {
+      if (!role && !isSuperAdmin) return false;
+      if (resolveFeature && item.feature) {
+        const level = resolveFeature(item.feature);
+        if (level === 'none') return false;
+        if (item.unit && !canRoleAccessUnitPath(role, item.href, effectiveUnits)) return false;
+        return true;
+      }
       if (isSuperAdmin || baseline.includes('*')) return true;
       if (item.superOnly || !role) return false;
       if (item.unit && !canRoleAccessUnitPath(role, item.href, effectiveUnits)) return false;
