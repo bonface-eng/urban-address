@@ -7,10 +7,16 @@ export const dynamic = 'force-dynamic';
 
 /** Complete payout history, sourced from append-only commission payout receipts. */
 export async function GET(req: NextRequest) {
-  const caller = await authorizeFeatureRequest(req, 'carwash.commission_payouts', 'view');
+  const payoutCaller = await authorizeFeatureRequest(req, 'carwash.commission_payouts', 'view');
+  const commissionCaller = payoutCaller
+    ? null
+    : await authorizeFeatureRequest(req, 'carwash.commissions', 'view');
+  const caller = payoutCaller || commissionCaller;
   if (!caller) {
-    return NextResponse.json({ error: 'Commission payout access required.' }, { status: 403 });
+    return NextResponse.json({ error: 'Commission history access required.' }, { status: 403 });
   }
+  // Attendants may view their own paid receipts only. Car Wash POS and
+  // management users with commission visibility can reconcile all attendants.
 
   try {
     const supabase = getSupabaseAdminClient();
@@ -20,10 +26,14 @@ export async function GET(req: NextRequest) {
     // Supabase/PostgREST caps each response page. Continue until the full
     // append-only history has been read so older receipts remain reprintable.
     for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await supabase
+      let payoutQuery = supabase
         .from('admin_action_log')
         .select('id, actor_id, actor_email, target_id, snapshot, created_at')
-        .eq('action', 'COMMISSION_MARK_PAID')
+        .eq('action', 'COMMISSION_MARK_PAID');
+      if (!payoutCaller && String(caller.role || '').toUpperCase() === 'ATTENDANT') {
+        payoutQuery = payoutQuery.eq('target_id', caller.uid);
+      }
+      const { data, error } = await payoutQuery
         .order('created_at', { ascending: false })
         .range(offset, offset + pageSize - 1);
 
