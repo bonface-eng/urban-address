@@ -43,6 +43,7 @@ export function CommissionBreakdownPanel({
   canPayout,
   canManageRates,
   attendants = [],
+  ledger: providedLedger,
 }: {
   jobs: CarwashJob[];
   services: InventoryItem[];
@@ -50,6 +51,7 @@ export function CommissionBreakdownPanel({
   canPayout: boolean;
   canManageRates: boolean;
   attendants?: AttendantAccountLike[];
+  ledger?: LedgerRow[];
 }) {
   const firestore = useDb();
   const [selectedAttendant, setSelectedAttendant] = useState<string>('all');
@@ -58,10 +60,11 @@ export function CommissionBreakdownPanel({
   const [payoutsLoaded, setPayoutsLoaded] = useState(false);
 
   const ledgerQuery = useMemoSupabase(() => {
-    if (!firestore) return null;
+    if (!firestore || providedLedger) return null;
     return query(collection(firestore, 'carwash_commission_ledger'), orderBy('createdAt', 'desc'));
-  }, [firestore]);
-  const { data: ledgerRows } = useCollection<LedgerRow>(ledgerQuery);
+  }, [firestore, providedLedger]);
+  const { data: queriedLedgerRows } = useCollection<LedgerRow>(ledgerQuery);
+  const ledgerRows = providedLedger || queriedLedgerRows || [];
 
   const ordersQuery = useMemoSupabase(() => { if (!firestore) return null; return query(collection(firestore, 'orders')); }, [firestore]);
   const { data: liveOrders } = useCollection<any>(ordersQuery);
