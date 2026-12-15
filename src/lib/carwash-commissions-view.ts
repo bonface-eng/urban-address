@@ -164,7 +164,7 @@ export function buildCommissionBreakdown(input: {
 
   const canonicalIdByAlias = new Map<string, string>();
   for (const account of input.attendants || []) {
-    const canonicalId = String(account.uid || account.id || '').trim();
+    const canonicalId = String(account.id || account.uid || '').trim();
     if (!canonicalId) continue;
     canonicalIdByAlias.set(canonicalId, canonicalId);
     if (account.id) canonicalIdByAlias.set(String(account.id), canonicalId);
@@ -190,7 +190,7 @@ export function buildCommissionBreakdown(input: {
   // Seed every active attendant account so staff with no ledger entries still
   // appear with zero earned/paid/unpaid totals.
   for (const account of input.attendants || []) {
-    const id = String(account.uid || account.id || '').trim();
+    const id = String(account.id || account.uid || '').trim();
     const att = ensure(id, String(account.displayName || id));
     if (!att) continue;
     if (account.id) att.aliases.add(String(account.id));
