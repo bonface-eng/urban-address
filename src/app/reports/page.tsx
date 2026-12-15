@@ -170,14 +170,11 @@ export default function BusinessReports() {
   }, [firestore]);
 
   const stats = useMemo(() => {
-    // Calculate inventory quantities and valuations from actual database records
-    // rather than order totals. This ensures stock values reflect real inventory.
-    
-    if (!inventory) return {
+    if (!inventory || !filteredOrders) return {
       total: 0, count: 0, units: [], itemSales: []
     };
 
-    const { lounge, retail, carwash, 
+    const { lounge, retail, carwash,
            loungeNeedsPrice, retailNeedsPrice, carwashNeedsPrice,
            loungeNeedsStock, retailNeedsStock, carwashNeedsStock } = inventory;
 
@@ -204,34 +201,45 @@ export default function BusinessReports() {
         .map(i => (Number(i.stockLevel) || 0) * (Number(i.costPrice) || 0))
     );
 
-    // Calculate total retail stock value = SUM(Available Quantity × Actual Selling Price)
-    // Only include products with valid, recorded selling prices
-    const loungeRetail = sumMoney(
+    // Calculate total inventory retail value = SUM(Available Quantity × Actual Selling Price)
+    // Only for display as separate inventory metric
+    const loungeRetailInv = sumMoney(
       lounge
         .filter(i => i.price != null && i.price > 0)
         .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
     );
-    const retailRetail = sumMoney(
+    const retailRetailInv = sumMoney(
       retail
         .filter(i => i.price != null && i.price > 0)
         .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
     );
-    const carwashRetail = sumMoney(
+    const carwashRetailInv = sumMoney(
       carwash
         .filter(i => i.price != null && i.price > 0)
         .map(i => (Number(i.stockLevel) || 0) * (Number(i.price) || 0))
     );
 
+    // Calculate departmental revenue from ACTUAL paid orders (source of truth)
+    // Filter orders by type and status PAID
+    const loungePaidOrders = filteredOrders.filter(o => o.type === 'LOUNGE' && o.status === 'PAID');
+    const retailPaidOrders = filteredOrders.filter(o => o.type === 'STORE' && o.status === 'PAID');
+    const carwashPaidOrders = filteredOrders.filter(o => o.type === 'CARWASH' && o.status === 'PAID');
+
+    const loungeRevenue = sumMoney(loungePaidOrders.map(o => Number(o.total) || 0));
+    const retailRevenue = sumMoney(retailPaidOrders.map(o => Number(o.total) || 0));
+    const carwashRevenue = sumMoney(carwashPaidOrders.map(o => Number(o.total) || 0));
+
     const totalRevenue = sumMoney(filteredOrders.map(o => Number(o.total) || 0));
     const orderCount = filteredOrders.length;
 
+    // Department values come from actual sales revenue (not inventory valuation)
     const units = [
-      { name: 'Lounge', value: loungeRetail, cost: loungeCost, qty: loungeQty, needsPrice: loungeNeedsPrice, needsStock: loungeNeedsStock, color: 'hsl(25, 100%, 50%)' },
-      { name: 'Retail', value: retailRetail, cost: retailCost, qty: retailQty, needsPrice: retailNeedsPrice, needsStock: retailNeedsStock, color: 'hsl(240, 5.9%, 10%)' },
-      { name: 'Carwash', value: carwashRetail, cost: carwashCost, qty: carwashQty, needsPrice: carwashNeedsPrice, needsStock: carwashNeedsStock, color: 'hsl(240, 5.9%, 40%)' },
+      { name: 'Lounge', value: loungeRevenue, cost: loungeCost, qty: loungeQty, needsPrice: loungeNeedsPrice, needsStock: loungeNeedsStock, color: 'hsl(25, 100%, 50%)' },
+      { name: 'Retail', value: retailRevenue, cost: retailCost, qty: retailQty, needsPrice: retailNeedsPrice, needsStock: retailNeedsStock, color: 'hsl(240, 5.9%, 10%)' },
+      { name: 'Carwash', value: carwashRevenue, cost: carwashCost, qty: carwashQty, needsPrice: carwashNeedsPrice, needsStock: carwashNeedsStock, color: 'hsl(240, 5.9%, 40%)' },
     ];
 
-    // Recalculate salesMap (unchanged from original logic)
+    // Recalculate salesMap from ordered items
     const salesMap = new Map<string, { name: string, qty: number, total: number, unit: string }>();
     filteredOrders.forEach(o => {
       o.items?.forEach(item => {

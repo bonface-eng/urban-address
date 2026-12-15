@@ -145,9 +145,20 @@ export default function LoungePOS() {
     );
   }, [firestore, startOfToday]);
 
+  // Historical Lounge orders query - all paid Lounge orders (not just today)
+  const historicalLoungeOrdersQuery = useMemoSupabase(() => {
+    if (!firestore) return null;
+    return query(
+      collection(firestore, 'orders'),
+      where('type', '==', 'LOUNGE'),
+      where('status', '==', 'PAID')
+    );
+  }, [firestore]);
+
   const { data: products, loading: productsLoading, error: productsError } = useCollection<Product>(loungeQuery);
   const { data: rawPendingOrders } = useCollection<Order>(ordersBaseQuery);
   const { data: todayOrders } = useCollection<Order>(todayOrdersQuery);
+  const { data: historicalLoungeOrders } = useCollection<Order>(historicalLoungeOrdersQuery);
 
   const pendingOrders = useMemo(() => {
     if (!rawPendingOrders) return [];
