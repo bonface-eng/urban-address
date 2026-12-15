@@ -1,0 +1,4 @@
+# Require the repository owner to review sensitive application and database changes
+* @bonface-eng
+/supabase/ @bonface-eng
+/.github/ @bonface-eng
