@@ -126,10 +126,9 @@ export default function AttendantsPage() {
     const startOfYesterday = startOfToday - (24 * 60 * 60 * 1000);
     const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
 
-    return allActiveJobs.filter(job => {
-      // Earned commission must not be hidden behind a manual verification flag.
+    const completedInPeriod = allActiveJobs.filter(job => {
       // Completed carwash jobs are qualifying work; ledger entries remain the
-      // money source of truth in CommissionBreakdownPanel below.
+      // money source of truth for commission amounts.
       if (job.status !== 'COMPLETED') return false;
       if (dateFilter === 'CUSTOM') {
         const start = startDate ? new Date(startDate).setHours(0, 0, 0, 0) : 0;
@@ -139,6 +138,13 @@ export default function AttendantsPage() {
       if (dateFilter === 'TODAY') return job.timestamp >= startOfToday;
       if (dateFilter === 'YESTERDAY') return job.timestamp >= startOfYesterday && job.timestamp < startOfToday;
       if (dateFilter === 'WEEK') return job.timestamp >= startOfWeek;
+      return true;
+    });
+    const seen = new Set<string>();
+    return completedInPeriod.filter(job => {
+      const key = `${(job as any).orderId || job.id || ''}|${job.service || ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     });
   }, [allActiveJobs, dateFilter, startDate, endDate, startOfToday]);
