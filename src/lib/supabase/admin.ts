@@ -1,5 +1,7 @@
+import 'server-only';
+
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } from './config';
+import { SUPABASE_URL } from './config';
 import { validateServerSupabaseEnv } from '@/lib/env';
 
 let adminClient: SupabaseClient | null = null;
@@ -18,7 +20,7 @@ export function getSupabaseAdminClient(): SupabaseClient {
     validateServerSupabaseEnv();
   }
 
-  const serviceKey = SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
   if (!serviceKey) {
     throw new Error('[SUPABASE_ADMIN] Missing SUPABASE_SERVICE_ROLE_KEY.');
   }
