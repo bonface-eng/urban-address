@@ -298,63 +298,105 @@ export async function executeQuery<T = DocumentData>(
   const resolved = resolveTablePath(q.segments, q.isCollectionGroup);
   const constraints = 'constraints' in q && Array.isArray(q.constraints) ? q.constraints : [];
 
-  let builder: any = client.from(resolved.table).select('*');
+  const buildBase = () => {
+    let builder: any = client.from(resolved.table).select('*');
 
-  for (const [col, val] of Object.entries(resolved.parentFilters)) {
-    builder = builder.eq(col, val);
-  }
+    for (const [col, val] of Object.entries(resolved.parentFilters)) {
+      builder = builder.eq(col, val);
+    }
 
-  for (const c of constraints) {
-    if (c.type === 'where' && c.field) {
-      const col = toSnakeColumn(resolved.table, c.field);
-      switch (c.op) {
-        case '==':
-          builder = c.value === null ? builder.is(col, null) : builder.eq(col, c.value);
-          break;
-        case '!=':
-          builder = c.value === null ? builder.not(col, 'is', null) : builder.neq(col, c.value);
-          break;
-        case '<':
-          builder = builder.lt(col, c.value);
-          break;
-        case '<=':
-          builder = builder.lte(col, c.value);
-          break;
-        case '>':
-          builder = builder.gt(col, c.value);
-          break;
-        case '>=':
-          builder = builder.gte(col, c.value);
-          break;
-        case 'in':
-          builder = builder.in(col, Array.isArray(c.value) ? c.value : [c.value]);
-          break;
-        case 'array-contains':
-          builder = builder.contains(col, [c.value]);
-          break;
-        case 'array-contains-any':
-          builder = builder.overlaps(col, Array.isArray(c.value) ? c.value : [c.value]);
-          break;
+    let hasPkOrder = false;
+    const pkCol = resolved.pkColumn;
+    for (const c of constraints) {
+      if (c.type === 'where' && c.field) {
+        const col = toSnakeColumn(resolved.table, c.field);
+        switch (c.op) {
+          case '==':
+            builder = c.value === null ? builder.is(col, null) : builder.eq(col, c.value);
+            break;
+          case '!=':
+            builder = c.value === null ? builder.not(col, 'is', null) : builder.neq(col, c.value);
+            break;
+          case '<':
+            builder = builder.lt(col, c.value);
+            break;
+          case '<=':
+            builder = builder.lte(col, c.value);
+            break;
+          case '>':
+            builder = builder.gt(col, c.value);
+            break;
+          case '>=':
+            builder = builder.gte(col, c.value);
+            break;
+          case 'in':
+            builder = builder.in(col, Array.isArray(c.value) ? c.value : [c.value]);
+            break;
+          case 'array-contains':
+            builder = builder.contains(col, [c.value]);
+            break;
+          case 'array-contains-any':
+            builder = builder.overlaps(col, Array.isArray(c.value) ? c.value : [c.value]);
+            break;
+        }
+      } else if (c.type === 'orderBy' && c.field) {
+        const col = toSnakeColumn(resolved.table, c.field);
+        builder = builder.order(col, { ascending: c.direction !== 'desc' });
+        if (col === pkCol) hasPkOrder = true;
       }
-    } else if (c.type === 'orderBy' && c.field) {
-      const col = toSnakeColumn(resolved.table, c.field);
-      builder = builder.order(col, { ascending: c.direction !== 'desc' });
-    } else if (c.type === 'limit' && typeof c.count === 'number') {
-      builder = builder.limit(c.count);
+    }
+
+    // Deterministic tie-breaker for stable pagination / complete retrieval.
+    if (!hasPkOrder) {
+      builder = builder.order(pkCol, { ascending: false });
+    }
+    return builder;
+  };
+
+  const limitConstraint = constraints.find((c) => c.type === 'limit' && typeof c.count === 'number');
+  const explicitLimit = limitConstraint && typeof limitConstraint.count === 'number' ? Math.max(0, limitConstraint.count) : null;
+  const pageSize = 1000;
+  const allRows: any[] = [];
+
+  if (explicitLimit !== null) {
+    let offset = 0;
+    while (offset < explicitLimit) {
+      const end = Math.min(offset + pageSize - 1, explicitLimit - 1);
+      const { data, error } = await buildBase().range(offset, end);
+      if (error) {
+        const err = new Error(error.message) as FirestoreError;
+        err.code = error.code === '42501' || error.message?.toLowerCase().includes('policy')
+          ? 'permission-denied'
+          : error.code || 'unknown';
+        throw err;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < (end - offset + 1)) break;
+      offset += rows.length;
+    }
+  } else {
+    // No explicit limit: paginate through the full authorized result set.
+    // This prevents Supabase's default max-rows cap from silently hiding records.
+    let offset = 0;
+    while (true) {
+      const { data, error } = await buildBase().range(offset, offset + pageSize - 1);
+      if (error) {
+        const err = new Error(error.message) as FirestoreError;
+        err.code = error.code === '42501' || error.message?.toLowerCase().includes('policy')
+          ? 'permission-denied'
+          : error.code || 'unknown';
+        throw err;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < pageSize) break;
+      offset += rows.length;
+      if (offset > 500000) break; // safety cap
     }
   }
 
-  const { data, error } = await builder;
-  if (error) {
-    const err = new Error(error.message) as FirestoreError;
-    err.code = error.code === '42501' || error.message?.toLowerCase().includes('policy')
-      ? 'permission-denied'
-      : error.code || 'unknown';
-    throw err;
-  }
-
-  const rows = Array.isArray(data) ? data : [];
-  const docs = rows.map(row => {
+  const docs = allRows.map(row => {
     const converted = rowToDocument<T>(resolved, row)!;
     const docId = String((converted as any).id || row[resolved.pkColumn] || row.id);
     const dRef = doc({ client, segments: q.segments }, docId) as DocumentReference<T>;

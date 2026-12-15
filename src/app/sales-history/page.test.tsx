@@ -1,10 +1,23 @@
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SalesHistoryPage from './page';
 import { mockUseCollection, mockUseProfile } from '@/test/setup';
 
 describe('Sales Ledger & Clearance', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mockUseProfile.mockReturnValue({
+      role: 'ADMIN',
+      profile: { uid: 'test-uid', displayName: 'Admin User', email: 'admin@urban.co.ke' },
+      isSuperAdmin: true,
+      isEmployee: true,
+      loading: false,
+      isManualAuth: true,
+      switchRole: vi.fn()
+    });
+  });
   it('renders paid orders and sales volume KPI', async () => {
     mockUseCollection.mockReturnValue({
       data: [
@@ -47,5 +60,34 @@ describe('Sales Ledger & Clearance', () => {
     expect(screen.getByText(/PENDING \/ HELD/i)).toBeInTheDocument();
     expect(screen.getAllByText(/KES 2,500/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Jane Maina/i)).toBeInTheDocument();
+  });
+
+  it('defaults to ALL TIME so old historical sales are visible', async () => {
+    const oldTs = new Date('2024-01-15T10:00:00Z').getTime();
+    mockUseCollection.mockReturnValue({
+      data: [
+        { id: 'OLD-ORDER-1', type: 'LOUNGE', total: 3200, status: 'PAID', timestamp: oldTs, cashierName: 'Old Cashier' }
+      ],
+      loading: false,
+      error: null
+    });
+
+    render(<SalesHistoryPage />);
+
+    expect(screen.getAllByText(/KES 3,200/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Old Cashier/i)).toBeInTheDocument();
+  });
+
+  it('shows an error state (not a silent empty state) when orders query fails', async () => {
+    mockUseCollection.mockReturnValue({
+      data: null,
+      loading: false,
+      error: { message: 'permission denied' }
+    });
+
+    render(<SalesHistoryPage />);
+
+    expect(screen.getByText(/Could not load sales records/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
   });
 });

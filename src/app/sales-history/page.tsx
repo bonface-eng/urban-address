@@ -109,9 +109,11 @@ export default function SalesHistoryPage() {
 
   const [datePreset, setDatePreset] = useState<DatePreset>(() => {
     if (typeof window !== 'undefined') {
-      return (localStorage.getItem('uax_sales_date_preset') as DatePreset) || 'TODAY';
+      const saved = localStorage.getItem('uax_sales_date_preset') as DatePreset | null;
+      const allowed: DatePreset[] = ['TODAY', 'YESTERDAY', 'THIS_WEEK', 'THIS_MONTH', 'ALL_TIME', 'CUSTOM'];
+      if (saved && allowed.includes(saved)) return saved;
     }
-    return 'TODAY';
+    return 'ALL_TIME';
   });
 
   const [dateFrom, setDateFrom] = useState(() => typeof window !== 'undefined' ? localStorage.getItem('uax_sales_date_from') || '' : '');
@@ -144,12 +146,13 @@ export default function SalesHistoryPage() {
     }
   }, [activeTab, filterUnit, filterDepartment, datePreset, dateFrom, dateTo, mounted]);
 
+  const [refreshTick, setRefreshTick] = useState(0);
   const ordersQuery = useMemoSupabase(() => {
     if (!firestore) return null;
     return query(collection(firestore, 'orders'), orderBy('timestamp', 'desc'));
-  }, [firestore]);
+  }, [firestore, refreshTick]);
 
-  const { data: orders, loading } = useCollection<Order>(ordersQuery);
+  const { data: orders, loading, error: ordersError } = useCollection<Order>(ordersQuery);
 
   const commissionsQuery = useMemoSupabase(() => {
     if (!firestore) return null;
@@ -212,7 +215,7 @@ export default function SalesHistoryPage() {
       if (filterAttendantId !== 'ALL' && !commissionEntriesByTicket.get(o.id || '')?.some(
         entry => entry.attendantId === filterAttendantId && entry.status === 'POSTED'
       )) return false;
-      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && o.department !== filterDepartment) return false;
+      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && o.department && o.department !== filterDepartment) return false;
 
       const matchesSearch = !searchTerm || 
         o.id?.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -285,7 +288,7 @@ export default function SalesHistoryPage() {
       if (filterAttendantId !== 'ALL' && !commissionEntriesByTicket.get(order.id || '')?.some(
         entry => entry.attendantId === filterAttendantId && entry.status === 'POSTED'
       )) return false;
-      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && order.department !== filterDepartment) return false;
+      if (filterUnit === 'STORE' && filterDepartment !== 'ALL' && order.department && order.department !== filterDepartment) return false;
 
       const normalizedSearch = searchTerm.trim().toLowerCase();
       const matchesSearch = !normalizedSearch ||
@@ -505,6 +508,12 @@ export default function SalesHistoryPage() {
                   className="h-10 pl-10 bg-zinc-50 border-none rounded-xl text-[10px] font-bold"
                 />
               </div>
+              <Button type="button" variant="outline" onClick={() => setRefreshTick(t => t + 1)} className="h-10 rounded-xl px-3 text-[9px] font-black uppercase gap-2" title="Refresh records">
+                <RefreshCcw className={cn("w-3.5 h-3.5", loading && "animate-spin")} /> Refresh
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => { setSearchTerm(''); setFilterUnit('ALL'); setFilterDepartment('ALL'); setFilterAttendantId('ALL'); setDatePreset('ALL_TIME'); setDateFrom(''); setDateTo(''); setCurrentPage(1); }} className="h-10 rounded-xl px-3 text-[9px] font-black uppercase text-zinc-500" title="Reset all filters">
+                Reset
+              </Button>
               {activeTab === 'clearance' && isAdmin && (
                 <div className="flex items-center gap-2">
                   <span className="text-[9px] font-bold uppercase tracking-wider text-zinc-400 whitespace-nowrap">{selectedOrderIds.length} selected</span>
@@ -596,8 +605,28 @@ export default function SalesHistoryPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {filteredOrders.length === 0 && (
-                <TableRow><TableCell colSpan={activeTab === 'clearance' && isAdmin ? 6 : 5} className="py-20 text-center opacity-30 text-[10px] font-black uppercase">No records matching filters</TableCell></TableRow>
+              {loading && !orders && (
+                <TableRow><TableCell colSpan={activeTab === 'clearance' && isAdmin ? 6 : 5} className="py-20 text-center text-[10px] font-black uppercase text-zinc-400"><div className="flex items-center justify-center gap-2"><RefreshCcw className="w-4 h-4 animate-spin" /> Loading transaction records...</div></TableCell></TableRow>
+              )}
+              {!loading && ordersError && filteredOrders.length === 0 && (
+                <TableRow><TableCell colSpan={activeTab === 'clearance' && isAdmin ? 6 : 5} className="py-16 text-center">
+                  <div className="mx-auto max-w-md space-y-3">
+                    <p className="text-[10px] font-black uppercase text-red-600">Could not load sales records</p>
+                    <p className="text-xs text-zinc-500">{(ordersError as any)?.message || 'A database connection or permission error occurred. Historical records were not retrieved.'}</p>
+                    <Button type="button" variant="outline" onClick={() => setRefreshTick(t => t + 1)} className="h-9 rounded-xl text-[10px] font-black uppercase">Retry</Button>
+                  </div>
+                </TableCell></TableRow>
+              )}
+              {!loading && !ordersError && filteredOrders.length === 0 && (
+                <TableRow><TableCell colSpan={activeTab === 'clearance' && isAdmin ? 6 : 5} className="py-16 text-center">
+                  <div className="mx-auto max-w-md space-y-3">
+                    <p className="text-[10px] font-black uppercase text-zinc-500">{(orders?.length || 0) === 0 ? 'No sales records found' : 'No records match the selected filters'}</p>
+                    <p className="text-xs text-zinc-400">{(orders?.length || 0) === 0 ? 'No authorized transaction records were returned from the database.' : 'Try changing the date range, business unit, department, or search. Existing records may be outside the current filter.'}</p>
+                    {(orders?.length || 0) > 0 && (
+                      <Button type="button" variant="outline" onClick={() => { setSearchTerm(''); setFilterUnit('ALL'); setFilterDepartment('ALL'); setFilterAttendantId('ALL'); setDatePreset('ALL_TIME'); setDateFrom(''); setDateTo(''); setCurrentPage(1); }} className="h-9 rounded-xl text-[10px] font-black uppercase">Reset filters</Button>
+                    )}
+                  </div>
+                </TableCell></TableRow>
               )}
             </TableBody>
           </Table>
