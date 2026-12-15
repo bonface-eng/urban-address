@@ -14,8 +14,7 @@
     "desktop:dev": "electron .",
     "desktop:build": "next build && electron-builder",
     "test": "vitest",
-    "test:ui": "vitest run src/components/shared/page-layout.test.tsx src/lib/data/use-collection.test.ts src/lib/data/realtime-hooks.test.tsx src/components/pos/terminal-journey.test.ts src/components/layout/navigation-config.test.ts src/lib/shift-report-utils.test.ts",
-    "telegram:webhook:register": "node scripts/register-telegram-webhook.mjs"
+    "test:ui": "vitest run src/components/shared/page-layout.test.tsx src/lib/data/use-collection.test.ts src/lib/data/realtime-hooks.test.tsx src/components/pos/terminal-journey.test.ts src/components/layout/navigation-config.test.ts src/lib/shift-report-utils.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.637.0",
@@ -73,7 +72,6 @@
     "recharts": "^2.15.1",
     "tailwind-merge": "^3.0.1",
     "tailwindcss-animate": "^1.0.7",
-    "telegraf": "^4.16.3",
     "zod": "^3.24.2"
   },
   "devDependencies": {
