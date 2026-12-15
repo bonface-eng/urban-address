@@ -1,6 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { TelegramIcon } from '@/components/icons/telegram-icon';
 import { canRoleAccessUnitPath, getRoleBaselinePaths } from '@/lib/role-routing';
 import {
   Activity,
@@ -105,7 +104,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { icon: ShieldCheck, label: 'Access Matrix', href: '/admin', feature: 'access_matrix', superOnly: true },
       { icon: ScrollText, label: 'Feature Access', href: '/admin/feature-access', feature: 'staff_registry', superOnly: true },
       { icon: Mail, label: 'Email Communications', href: '/admin/email', feature: 'email', superOnly: true },
-      { icon: TelegramIcon, label: 'Telegram Management', href: '/admin/telegram', feature: 'telegram', superOnly: true },
       { icon: Building2, label: 'Branches & Locations', href: '/admin/branches', feature: 'branches', superOnly: true },
       { icon: MonitorPlay, label: 'Digital Menu Display', href: '/admin/digital-menu', feature: 'digital_menu', superOnly: true },
       { icon: Smartphone, label: 'App Release Manager', href: '/admin/app-manager', feature: 'app_releases', superOnly: true },
