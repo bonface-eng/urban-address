@@ -5,7 +5,7 @@ import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Payouts recorded via COMMISSION_MARK_PAID log entries (paid vs unpaid). */
+/** Complete payout history, sourced from append-only commission payout receipts. */
 export async function GET(req: NextRequest) {
   const caller = await authorizeFeatureRequest(req, 'carwash.commission_payouts', 'view');
   if (!caller) {
@@ -14,26 +14,39 @@ export async function GET(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdminClient();
-    const { data, error } = await supabase
-      .from('admin_action_log')
-      .select('id, actor_id, snapshot, created_at')
-      .eq('action', 'COMMISSION_MARK_PAID')
-      .order('created_at', { ascending: false })
-      .limit(500);
-    if (error) {
-      return NextResponse.json(
-        { error: 'Admin action log unavailable. Apply the feature access migration first.' },
-        { status: 503 },
-      );
+    const allRows: any[] = [];
+    const pageSize = 1000;
+
+    // Supabase/PostgREST caps each response page. Continue until the full
+    // append-only history has been read so older receipts remain reprintable.
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
+        .from('admin_action_log')
+        .select('id, actor_id, actor_email, target_id, snapshot, created_at')
+        .eq('action', 'COMMISSION_MARK_PAID')
+        .order('created_at', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        return NextResponse.json(
+          { error: 'Unable to load the complete commission payout history.' },
+          { status: 503 },
+        );
+      }
+
+      const rows = data || [];
+      allRows.push(...rows);
+      if (rows.length < pageSize) break;
     }
-    const payouts = (data || []).map((row: any) => ({
+
+    const payouts = allRows.map((row: any) => ({
       id: row.id,
       attendantId: String(row.snapshot?.attendant_id || row.target_id || ''),
       attendantName: String(row.snapshot?.attendant_name || ''),
       amount: Number(row.snapshot?.amount) || 0,
       period: String(row.snapshot?.period || ''),
       actorRole: String(row.snapshot?.actor_role || ''),
-      actorEmail: String(row.snapshot?.actor_email || ''),
+      actorEmail: String(row.snapshot?.actor_email || row.actor_email || ''),
       createdAt: row.created_at,
       receiptNo: String(row.snapshot?.receipt_no || ''),
       paymentMethod: String(row.snapshot?.payment_method || ''),
@@ -43,6 +56,7 @@ export async function GET(req: NextRequest) {
       outstandingBefore: Number(row.snapshot?.outstanding_before) || 0,
       outstandingAfter: Number(row.snapshot?.outstanding_after) || 0,
     }));
+
     return NextResponse.json({ payouts });
   } catch (err) {
     return NextResponse.json(
