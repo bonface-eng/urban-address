@@ -77,6 +77,8 @@ import { HardwareService } from '@/lib/hardware-service';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { sumMoney } from '@/lib/money';
 
+const EMPTY_COMMISSION_ENTRIES: any[] = [];
+
 export default function AttendantsPage() {
   const firestore = useDb();
   const { profile, isSuperAdmin } = useProfile();
@@ -614,7 +616,7 @@ export default function AttendantsPage() {
             services={[] as any}
             orders={[] as any}
             attendants={(staff || []) as any}
-            ledger={(allCommissionEntries || []) as any}
+            ledger={(allCommissionEntries ?? EMPTY_COMMISSION_ENTRIES) as any}
             canPayout={isSuperAdmin || hasFeature('carwash.commission_payouts','manage')}
             canManageRates={isSuperAdmin || hasFeature('carwash.commission_rates','manage')}
           />
