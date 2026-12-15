@@ -12,7 +12,7 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relkind IN ('r', 'p')
-      AND c.relname LIKE 'telegram\\_%' ESCAPE '\\'
+      AND left(c.relname, 9) = 'telegram_'
   LOOP
     EXECUTE format(
       'REVOKE ALL PRIVILEGES ON TABLE %s FROM PUBLIC, anon, authenticated, service_role',
