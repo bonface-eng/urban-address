@@ -120,10 +120,12 @@ export default function StorePOS() {
 
   const productsQuery = useMemoSupabase(() => {
     if (!firestore) return null;
+    // Load the complete Store unit catalogue. Department is resolved client-side
+    // so legacy Store rows with a NULL department remain visible in the default
+    // STORE station, while AUTO_ACCESSORIES rows stay in their separate tab.
     return query(
       collection(firestore, 'inventory'),
-      where('unit', '==', 'STORE'),
-      where('department', '==', activeDepartment)
+      where('unit', '==', 'STORE')
     );
   }, [firestore, activeDepartment]);
 
