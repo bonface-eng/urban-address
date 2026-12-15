@@ -392,7 +392,6 @@ export async function executeQuery<T = DocumentData>(
       allRows.push(...rows);
       if (rows.length < pageSize) break;
       offset += rows.length;
-      if (offset > 500000) break; // safety cap
     }
   }
 
