@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 const mockAuthorizeFeatureRequest = vi.fn();
 const mockGetSupabaseAdminClient = vi.fn();
-const calls = { inserted: [] as any[] };
+const mockRpc = vi.fn();
 
 vi.mock('@/lib/admin-auth', () => ({
   authorizeFeatureRequest: (...args: any[]) => mockAuthorizeFeatureRequest(...args),
@@ -16,45 +16,49 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { POST as MARK_PAID } from './mark-paid/route';
 import { GET as GET_PAYOUTS } from './payouts/route';
 
-function makeBuilder(table: string, rows: any[] = []) {
+function makeBuilder(rows: any[] = []) {
   const builder: any = {
-    _op: 'select',
-    _table: table,
     select: () => builder,
     eq: () => builder,
     order: () => builder,
-    limit: () => builder,
-    insert: (payload: any) => { builder._op = 'insert'; calls.inserted.push(payload); return builder; },
-    then: (resolve: any) => {
-      if (builder._op === 'insert') return Promise.resolve({ error: null }).then(resolve);
-      return Promise.resolve({ data: rows, error: null }).then(resolve);
-    },
+    range: () => builder,
+    then: (resolve: any) => Promise.resolve({ data: rows, error: null }).then(resolve),
   };
   return builder;
 }
 
-const postReq = (body: any) => new NextRequest('http://localhost/api/admin/commissions/mark-paid', { method: 'POST', body: JSON.stringify(body) });
+const postReq = (body: any) => new NextRequest('http://localhost/api/admin/commissions/mark-paid', {
+  method: 'POST',
+  body: JSON.stringify(body),
+});
 const CASHIER_CALLER = { uid: 'cashier-1', email: 'cw@test.com', role: 'CASHIER', featureLevel: 'manage' };
 
 describe('carwash commissions payout endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    calls.inserted.length = 0;
     mockGetSupabaseAdminClient.mockImplementation(() => ({
-      from: (table: string) => {
-        if (table === 'admin_action_log') {
-          return makeBuilder(table, [
-            { id: 'log-1', actor_id: 'mgr-1', target_id: 'att-1', snapshot: { attendant_id: 'att-1', amount: 40, actor_role: 'CASHIER', receipt_no: 'CWP-1', idempotency_key: 'old-key' }, created_at: '2026-12-14T00:00:00Z' },
-          ]);
-        }
-        if (table === 'carwash_commission_ledger') {
-          return makeBuilder(table, [
-            { commission_amount: 100, status: 'POSTED' },
-            { commission_amount: 30, status: 'POSTED' },
-          ]);
-        }
-        return makeBuilder(table, []);
-      },
+      rpc: mockRpc,
+      from: (table: string) => table === 'admin_action_log'
+        ? makeBuilder([{
+            id: 'log-1',
+            actor_id: 'mgr-1',
+            actor_email: 'manager@test.com',
+            target_id: 'att-1',
+            snapshot: {
+              attendant_id: 'att-1',
+              attendant_name: 'Alex',
+              amount: 40,
+              actor_role: 'CASHIER',
+              receipt_no: 'CWP-1',
+              idempotency_key: 'old-key',
+              earned_total: 130,
+              previously_paid: 0,
+              outstanding_before: 130,
+              outstanding_after: 90,
+            },
+            created_at: '2026-12-14T00:00:00Z',
+          }])
+        : makeBuilder([]),
     }));
   });
 
@@ -62,38 +66,79 @@ describe('carwash commissions payout endpoints', () => {
     mockAuthorizeFeatureRequest.mockResolvedValue(null);
     expect((await MARK_PAID(postReq({ attendantId: 'att-1', amount: 10, idempotencyKey: 'k1' }))).status).toBe(403);
     expect((await GET_PAYOUTS(new NextRequest('http://localhost/api/admin/commissions/payouts'))).status).toBe(403);
-    expect(calls.inserted).toEqual([]);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
-  it('rejects a non-positive payout amount and missing idempotency key', async () => {
+  it('rejects non-positive, over-precision, and missing idempotency inputs', async () => {
     mockAuthorizeFeatureRequest.mockResolvedValue(CASHIER_CALLER);
     expect((await MARK_PAID(postReq({ attendantId: 'att-1', amount: 0, idempotencyKey: 'k1' }))).status).toBe(400);
+    expect((await MARK_PAID(postReq({ attendantId: 'att-1', amount: 10.001, idempotencyKey: 'k2' }))).status).toBe(400);
     expect((await MARK_PAID(postReq({ attendantId: 'att-1', amount: 10 }))).status).toBe(400);
-    expect(calls.inserted).toEqual([]);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
-  it('records a payout with actor role and receipt for an authorized car wash cashier', async () => {
+  it('records a payout using the atomic database transaction and returns its saved receipt', async () => {
     mockAuthorizeFeatureRequest.mockResolvedValue(CASHIER_CALLER);
-    const res = await MARK_PAID(postReq({ attendantId: 'att-1', attendantName: 'Alex', amount: 90, periodLabel: 'ALL TIME', paymentMethod: 'Cash', reference: 'REF1', idempotencyKey: 'k-new' }));
+    const receipt = {
+      attendant_id: 'att-1',
+      attendant_name: 'Alex',
+      amount: 90,
+      actor_role: 'CASHIER',
+      receipt_no: 'CWP-NEW',
+      earned_total: 130,
+      previously_paid: 40,
+      outstanding_before: 90,
+      outstanding_after: 0,
+    };
+    mockRpc.mockResolvedValue({ data: { recorded: true, duplicate: false, receipt }, error: null });
+
+    const res = await MARK_PAID(postReq({
+      attendantId: 'att-1',
+      attendantName: 'Alex',
+      amount: 90,
+      periodLabel: 'ALL TIME',
+      paymentMethod: 'Cash',
+      reference: 'REF1',
+      idempotencyKey: 'k-new',
+    }));
+
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.recorded).toBe(true);
-    expect(body.receipt.receipt_no).toMatch(/^CWP-/);
-    expect(calls.inserted).toHaveLength(1);
-    expect(calls.inserted[0].action).toBe('COMMISSION_MARK_PAID');
-    expect(calls.inserted[0].snapshot.actor_role).toBe('CASHIER');
-    expect(calls.inserted[0].snapshot.amount).toBe(90);
-    expect(calls.inserted[0].snapshot.outstanding_before).toBe(90); // 130 earned - 40 paid
+    expect(body.receipt.receipt_no).toBe('CWP-NEW');
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledWith('record_carwash_commission_payout', expect.objectContaining({
+      p_attendant_id: 'att-1',
+      p_amount: 90,
+      p_idempotency_key: 'k-new',
+      p_actor_role: 'CASHIER',
+    }));
   });
 
-  it('rejects payout exceeding outstanding balance', async () => {
+  it('returns a conflict when the database says the payout exceeds the locked balance', async () => {
     mockAuthorizeFeatureRequest.mockResolvedValue(CASHIER_CALLER);
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: { message: 'PAYOUT_EXCEEDS_BALANCE', details: 'KES 90.00 available.' },
+    });
     const res = await MARK_PAID(postReq({ attendantId: 'att-1', attendantName: 'Alex', amount: 200, idempotencyKey: 'k-too-much' }));
     expect(res.status).toBe(400);
-    expect(calls.inserted).toEqual([]);
+    expect((await res.json()).error).toContain('KES 90.00 available');
   });
 
-  it('returns parsed payouts for authorized callers', async () => {
+  it('returns the original receipt on an idempotent retry without a second payment', async () => {
+    mockAuthorizeFeatureRequest.mockResolvedValue(CASHIER_CALLER);
+    const receipt = { attendant_id: 'att-1', amount: 90, receipt_no: 'CWP-ORIGINAL' };
+    mockRpc.mockResolvedValue({ data: { recorded: true, duplicate: true, receipt }, error: null });
+    const res = await MARK_PAID(postReq({ attendantId: 'att-1', amount: 90, idempotencyKey: 'same-key' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.duplicate).toBe(true);
+    expect(body.receipt.receipt_no).toBe('CWP-ORIGINAL');
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns saved payout receipts for authorized callers', async () => {
     mockAuthorizeFeatureRequest.mockResolvedValue(CASHIER_CALLER);
     const res = await GET_PAYOUTS(new NextRequest('http://localhost/api/admin/commissions/payouts'));
     expect(res.status).toBe(200);
