@@ -52,6 +52,22 @@ describe('shared navigation', () => {
     expect(destinations).not.toContain('/carwash/pos');
   });
 
+  it('shows attendant performance by default to Car Wash-authorized cashiers and Admin workspace users', () => {
+    const cashierDestinations = getVisibleNavGroups({
+      role: 'CASHIER',
+      isSuperAdmin: false,
+      assignedUnits: ['CARWASH'],
+      resolveFeature: key => key === 'carwash.attendant_performance' ? 'manage' : 'none',
+    }).flatMap(group => group.items.map(item => item.href));
+    expect(cashierDestinations).toContain('/attendants');
+
+    const adminDestinations = getVisibleNavGroups({
+      role: 'ADMIN',
+      isSuperAdmin: false,
+    }).flatMap(group => group.items.map(item => item.href));
+    expect(adminDestinations).toContain('/attendants');
+  });
+
   it('keeps attendants out of cashier POS routes while exposing assigned operations', () => {
     const destinations = getVisibleNavGroups({
       role: 'ATTENDANT',
