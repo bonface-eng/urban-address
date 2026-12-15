@@ -1,115 +1,132 @@
 -- ============================================================
--- STEP 1: Locate Rahab Mwangi and Ruth Wainaina accounts
+-- DIAGNOSTIC (READ-ONLY): Rahab Mwangi and Ruth Wainaina
+-- Paste and run as ONE query. Result sections, in order:
+--   1_PROFILE        profile + auth link + effective role key
+--   2_AUTH_NO_PROFILE auth users matching the names but with no profile
+--   3_DEFAULTS       feature_access_defaults rows for each person's role key
+--   4_OVERRIDES      feature_access_overrides rows for each person
+--   5_DIAGNOSIS      list of detected problems per person
+--   6_GLOBAL         system-wide orphan counts
 -- ============================================================
+WITH targets AS (
+  SELECT
+    p.id                     AS profile_id,
+    p.uid::text              AS uid,
+    p.display_name,
+    p.role,
+    p.account_type,
+    p.status,
+    p.approval_status,
+    p.assigned_units,
+    p.active_branch_id,
+    p.created_at,
+    u.id                     AS auth_id,
+    u.email,
+    upper(trim(coalesce(p.role, '')))              AS role_norm,
+    coalesce(cardinality(p.assigned_units), 0)     AS unit_count,
+    EXISTS (
+      SELECT 1 FROM unnest(p.assigned_units) a
+      WHERE upper(trim(a::text)) = 'CARWASH'
+    )                                              AS has_carwash
+  FROM public.profiles p
+  LEFT JOIN auth.users u ON u.id = p.id
+  WHERE p.display_name ILIKE ANY (ARRAY['%rahab%', '%mwangi%', '%ruth%', '%wainaina%'])
+),
+t AS (
+  SELECT
+    targets.*,
+    CASE
+      WHEN role_norm = 'CASHIER' AND has_carwash THEN 'CASHIER_CARWASH'
+      ELSE role_norm
+    END AS effective_role_key
+  FROM targets
+),
+defaults AS (
+  SELECT t.profile_id, to_jsonb(d) AS j
+  FROM t
+  JOIN public.feature_access_defaults d
+    ON upper(trim(coalesce(to_jsonb(d)->>'role', to_jsonb(d)->>'role_key', '')))
+       IN (t.effective_role_key, t.role_norm)
+),
+overrides AS (
+  SELECT t.profile_id, to_jsonb(o) AS j
+  FROM t
+  JOIN public.feature_access_overrides o
+    ON o.user_id = t.profile_id
+)
 
--- Find auth users matching Rahab Mwangi
-SELECT id AS auth_id, email, created_at
-FROM auth.users
-WHERE lower(email) LIKE '%rahab%' OR lower(email) LIKE '%mwangi%';
+-- 1. PROFILE
+SELECT 1 AS sec_no, '1_PROFILE' AS section, t.display_name AS person,
+  jsonb_build_object(
+    'profile_id', t.profile_id,
+    'auth_id', t.auth_id,
+    'email', t.email,
+    'uid', t.uid,
+    'id_matches_auth', (t.auth_id IS NOT NULL),
+    'role', t.role,
+    'account_type', t.account_type,
+    'status', t.status,
+    'approval_status', t.approval_status,
+    'assigned_units', t.assigned_units,
+    'active_branch_id', t.active_branch_id,
+    'effective_role_key', t.effective_role_key,
+    'created_at', t.created_at
+  ) AS detail
+FROM t
 
--- Find profiles matching Rahab Mwangi
-SELECT id AS profile_id, uid, display_name, role, account_type, status, approval_status,
-       assigned_units, active_branch_id, created_at
-FROM public.profiles
-WHERE lower(display_name) LIKE '%rahab%' OR lower(display_name) LIKE '%mwangi%';
-
--- Find auth users matching Ruth Wainaina
-SELECT id AS auth_id, email, created_at
-FROM auth.users
-WHERE lower(email) LIKE '%ruth%' OR lower(email) LIKE '%wainaina%';
-
--- Find profiles matching Ruth Wainaina
-SELECT id AS profile_id, uid, display_name, role, account_type, status, approval_status,
-       assigned_units, active_branch_id, created_at
-FROM public.profiles
-WHERE lower(display_name) LIKE '%ruth%' OR lower(display_name) LIKE '%wainaina%';
-
--- ============================================================
--- JOIN: Match auth users to profiles and flag mismatches
--- ============================================================
-
--- Full join to see id match status and all field values
-SELECT 
-  u.id AS auth_id, 
-  u.email,
-  p.id AS profile_id, 
-  p.uid,
-  p.display_name,
-  p.role,
-  p.account_type,
-  p.status,
-  p.approval_status,
-  p.assigned_units,
-  p.active_branch_id,
-  (u.id = p.id) AS id_matches_auth_to_profile
+UNION ALL
+-- 2. AUTH USERS WITH NO PROFILE (name/email matches)
+SELECT 2, '2_AUTH_NO_PROFILE', u.email,
+  jsonb_build_object('auth_id', u.id, 'email', u.email, 'created_at', u.created_at)
 FROM auth.users u
-FULL OUTER JOIN public.profiles p ON p.id = u.id
-WHERE lower(p.display_name) IN ('rahab mwangi', 'ruth wainaina')
-ORDER BY lower(p.display_name), u.id;
+WHERE (lower(u.email) LIKE '%rahab%' OR lower(u.email) LIKE '%mwangi%'
+    OR lower(u.email) LIKE '%ruth%'  OR lower(u.email) LIKE '%wainaina%')
+  AND NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = u.id)
 
--- ============================================================
--- STEP 2: Check feature_access_defaults and feature_access_overrides
--- ============================================================
+UNION ALL
+-- 3. DEFAULTS FOR THEIR ROLE KEY
+SELECT 3, '3_DEFAULTS', t.display_name, d.j
+FROM defaults d
+JOIN t ON t.profile_id = d.profile_id
 
--- Check feature_access_defaults for CASHIER and CASHIER_CARWASH
-SELECT * FROM public.feature_access_defaults 
-WHERE lower(role) IN ('cashier', 'cashier_carwash')
-ORDER BY role, feature_key;
+UNION ALL
+-- 4. PER-USER OVERRIDES
+SELECT 4, '4_OVERRIDES', t.display_name, o.j
+FROM overrides o
+JOIN t ON t.profile_id = o.profile_id
 
--- Check feature_access_overrides for Rahab and Ruth
--- Note: we need their auth user IDs from the previous queries
-SELECT * FROM public.feature_access_overrides 
-WHERE user_id IN ('RAHAB_AUTH_ID', 'RUTH_AUTH_ID')
-ORDER BY user_id, feature_key;
+UNION ALL
+-- 5. DIAGNOSIS
+SELECT 5, '5_DIAGNOSIS', t.display_name,
+  jsonb_build_object(
+    'effective_role_key', t.effective_role_key,
+    'default_rows_found', (SELECT count(*) FROM defaults d WHERE d.profile_id = t.profile_id),
+    'override_rows_found', (SELECT count(*) FROM overrides o WHERE o.profile_id = t.profile_id),
+    'issues', to_jsonb(array_remove(ARRAY[
+      CASE WHEN t.auth_id IS NULL THEN 'Profile id has NO matching auth user (id mismatch)' END,
+      CASE WHEN t.role_norm = '' THEN 'Role is null or empty' END,
+      CASE WHEN t.role_norm = 'CLIENT' THEN 'Role is CLIENT, so no staff workspace features' END,
+      CASE WHEN t.unit_count = 0 THEN 'assigned_units is empty, so unit-specific features are hidden' END,
+      CASE WHEN t.role_norm = 'CASHIER' AND NOT t.has_carwash
+           THEN 'Cashier without CARWASH unit, resolves to base CASHIER only' END,
+      CASE WHEN lower(coalesce(t.status, '')) <> 'active'
+           THEN 'Status is not active: ' || coalesce(t.status, '(null)') END,
+      CASE WHEN lower(coalesce(t.approval_status, '')) <> 'approved'
+           THEN 'Approval status is not approved: ' || coalesce(t.approval_status, '(null)') END,
+      CASE WHEN NOT EXISTS (SELECT 1 FROM defaults d WHERE d.profile_id = t.profile_id)
+           THEN 'No feature_access_defaults rows for role key ' || t.effective_role_key END
+    ], NULL))
+  )
+FROM t
 
--- ============================================================
--- Expected resolution trace for CASHIER + CARWASH
--- ============================================================
+UNION ALL
+-- 6. GLOBAL ORPHAN COUNTS
+SELECT 6, '6_GLOBAL', 'system',
+  jsonb_build_object(
+    'auth_without_profile',
+      (SELECT count(*) FROM auth.users u LEFT JOIN public.profiles p ON p.id = u.id WHERE p.id IS NULL),
+    'profile_without_auth',
+      (SELECT count(*) FROM public.profiles p LEFT JOIN auth.users u ON u.id = p.id WHERE u.id IS NULL)
+  )
 
--- effectiveRoleKey('CASHIER', ['CARWASH']) -> 'CASHIER_CARWASH'
--- ROLE_DEFAULTS.CASHIER_CARWASH has:
---   carwash.attendant_performance: 'manage'
---   carwash.commissions: 'manage'
---   carwash.commission_rates: 'manage'
---   carwash.commission_payouts: 'manage'
---   carwash.queue: 'none'
---   carwash.services: 'none'
---   petty_cash_finance: 'none'
-
--- If assignedUnits is empty or missing CARWASH:
--- effectiveRoleKey('CASHIER', []) -> 'CASHIER'
--- ROLE_DEFAULTS.CASHIER has only: dashboard, settings, pos, kds, sales_history, customers, petty_cash_finance
-
--- If role is wrong case or unknown:
--- effectiveRoleKey('cashier', ['carwash']) -> 'CASHIER' (toUpperCase fixes case)
--- effectiveRoleKey('CLIENT', ['CARWASH']) -> 'CLIENT' (no carwash features)
-
--- If profile not found by id, falls back to uid lookup
--- If both fail -> resolvedRole = 'CLIENT' -> no workspace features
-
--- If feature_access_overrides revokes all features:
--- resolveFeatureAccess returns 'none' for all features
-
--- If account is inactive/suspended:
--- resolveFeatureAccess returns 'none' (blocked at step 0)
-
--- ============================================================
--- STEP 3: Flag specific issues
--- ============================================================
-
--- Missing profile linked to auth user
-SELECT 
-  (SELECT count(*) FROM auth.users u LEFT JOIN public.profiles p ON p.id=u.id WHERE p.id IS NULL) AS auth_without_profile,
-  (SELECT count(*) FROM public.profiles p LEFT JOIN auth.users u ON u.id=p.id WHERE u.id IS NULL) AS profile_without_auth;
-
--- Staff with role but no feature mapping
-SELECT 
-  upper(coalesce(p.role, '(null)')) AS role,
-  upper(coalesce(p.account_type, '(null)')) AS account_type,
-  lower(coalesce(p.status, '(null)')) AS status,
-  lower(coalesce(p.approval_status, '(null)')) AS approval_status,
-  cardinality(p.assigned_units) AS assigned_unit_count
-FROM public.profiles p
-WHERE lower(p.display_name) IN ('rahab mwangi', 'ruth wainaina')
-GROUP BY 1, 2, 3, 4, 5
-ORDER BY 1, 2, 3, 4, 5;
+ORDER BY sec_no, person;
