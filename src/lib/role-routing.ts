@@ -91,7 +91,7 @@ export function getRoleBaselinePaths(
     case 'STOREKEEPER':
       return ['/inventory', '/suppliers', '/dashboard', '/settings', ...(assignedUnits.includes('STORE') ? ['/store'] : [])];
     case 'ATTENDANT':
-      return ['/dashboard', '/settings', ...(assignedUnits.includes('CARWASH') ? ['/carwash', '/attendants'] : [])];
+      return ['/dashboard', '/settings', '/attendants', '/carwash', ...(assignedUnits.includes('CARWASH') ? [] : ['/carwash'])];
     case 'KITCHEN':
       return ['/kds', '/settings'];
     default:

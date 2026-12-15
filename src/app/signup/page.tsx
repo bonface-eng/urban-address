@@ -20,7 +20,6 @@ import {
 import { useProfile } from '@/hooks/use-profile';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { getRoleHomeRoute } from '@/lib/role-routing';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 
