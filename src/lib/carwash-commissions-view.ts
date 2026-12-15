@@ -152,10 +152,15 @@ export function buildCommissionBreakdown(input: {
     seenJobs.add(k);
     dedupedJobs.push(j);
   }
-  const jobsInPeriod = dedupedJobs.filter(j => inPeriod(toMs(j.timestamp)) && String(j.status || '').toUpperCase() === 'COMPLETED' && j.commissionVerified === true);
+  const completedJobsInPeriod = dedupedJobs.filter(j =>
+    inPeriod(toMs(j.timestamp)) && String(j.status || '').toUpperCase() === 'COMPLETED'
+  );
+  // The commissionVerified flag is only for the legacy snapshot reconciliation
+  // comparison. It must not hide completed work or sales from performance totals.
+  const jobsInPeriod = completedJobsInPeriod.filter(j => j.commissionVerified === true);
 
   const jobPriceByOrderService = new Map<string, number>();
-  for (const j of jobsInPeriod) jobPriceByOrderService.set(jobKey(j), num(j.price));
+  for (const j of completedJobsInPeriod) jobPriceByOrderService.set(jobKey(j), num(j.price));
 
   const payoutsByAttendant = new Map<string, number>();
   for (const p of input.payouts || []) {
@@ -221,7 +226,7 @@ export function buildCommissionBreakdown(input: {
 
   const perAttendant: AttendantCommissionSummary[] = [];
   for (const att of byAttendant.values()) {
-    const sales = sumMoney(jobsInPeriod
+    const sales = sumMoney(completedJobsInPeriod
       .filter(j => att.aliases.has(String(j.attendantId || '')) || String(j.attendantName || '').toLowerCase() === att.attendantName.toLowerCase())
       .map(j => num(j.price)));
     const paid = payoutsByAttendant.get(att.attendantId) || 0;
