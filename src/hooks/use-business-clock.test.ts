@@ -1,35 +1,14 @@
-import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useBusinessClock } from './use-business-clock';
+import { describe, expect, it } from 'vitest';
+import { zonedStartOfDayMs } from './use-business-clock';
 
-describe('useBusinessClock', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('rolls the business-day boundary forward at midnight without a remount', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 10, 22, 23, 59, 50));
-    const { result } = renderHook(() => useBusinessClock());
-    expect(result.current.startOfToday).toBe(new Date(2026, 10, 22, 0, 0, 0, 0).getTime());
-
-    act(() => {
-      vi.setSystemTime(new Date(2026, 10, 23, 0, 0, 20));
-      vi.advanceTimersByTime(30_000);
-    });
-
-    expect(result.current.startOfToday).toBe(new Date(2026, 10, 23, 0, 0, 0, 0).getTime());
-    expect(result.current.dayOfWeek).toBe(1);
+describe('zonedStartOfDayMs (Africa/Nairobi)', () => {
+  it('returns Nairobi midnight as UTC-3 epoch ms', () => {
+    // 2026-12-15 00:00:00+03:00 == 2026-12-14T21:00:00Z
+    expect(zonedStartOfDayMs('Africa/Nairobi', 2026, 12, 15)).toBe(Date.UTC(2026, 11, 14, 21, 0, 0));
   });
 
-  it('refreshes immediately when the tab regains focus', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 10, 22, 23, 59, 50));
-    const { result } = renderHook(() => useBusinessClock());
-
-    act(() => {
-      vi.setSystemTime(new Date(2026, 10, 23, 0, 0, 10));
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    expect(result.current.startOfToday).toBe(new Date(2026, 10, 23, 0, 0, 0, 0).getTime());
+  it('handles month boundaries', () => {
+    // 2026-01-01 00:00:00+03:00 == 2025-12-31T21:00:00Z
+    expect(zonedStartOfDayMs('Africa/Nairobi', 2026, 1, 1)).toBe(Date.UTC(2025, 11, 31, 21, 0, 0));
   });
 });

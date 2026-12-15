@@ -118,7 +118,10 @@ export default function AttendantsPage() {
     const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
 
     return allActiveJobs.filter(job => {
-      if (job.status !== 'COMPLETED' || job.commissionVerified !== true) return false;
+      // Earned commission must not be hidden behind a manual verification flag.
+      // Completed carwash jobs are qualifying work; ledger entries remain the
+      // money source of truth in CommissionBreakdownPanel below.
+      if (job.status !== 'COMPLETED') return false;
       if (dateFilter === 'CUSTOM') {
         const start = startDate ? new Date(startDate).setHours(0, 0, 0, 0) : 0;
         const end = endDate ? new Date(endDate).setHours(23, 59, 59, 999) : Infinity;

@@ -106,22 +106,23 @@ export function canRoleAccessUnitPath(
   assignedUnits: string[] = [],
 ): boolean {
   const upperRole = String(role || '').trim().toUpperCase();
-  // ADMIN and SUPER_ADMIN have unrestricted access to all paths.
-  if (upperRole === 'ADMIN' || upperRole === 'SUPER_ADMIN') return true;
+  // ADMIN / SUPER_ADMIN / MANAGER have unrestricted access across units.
+  if (upperRole === 'ADMIN' || upperRole === 'SUPER_ADMIN' || upperRole === 'MANAGER') return true;
   const unitForPath: Record<string, string> = {
     '/lounge': 'LOUNGE', '/store': 'STORE', '/carwash/pos': 'CARWASH',
     '/carwash': 'CARWASH', '/attendants': 'CARWASH', '/kds': 'LOUNGE',
   };
   const requiredUnit = unitForPath[path];
-  if (!requiredUnit || !assignedUnits.includes(requiredUnit)) return false;
+  if (!requiredUnit) return true;
+  if (!assignedUnits.includes(requiredUnit)) return false;
   const allowedRoles: Record<string, string[]> = {
-    '/lounge': ['CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
-    '/store': ['CASHIER', 'STOREKEEPER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
-    '/carwash/pos': ['CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
-    '/carwash': ['ATTENDANT', 'CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/lounge': ['CASHIER', 'SUPERVISOR'],
+    '/store': ['CASHIER', 'STOREKEEPER', 'SUPERVISOR'],
+    '/carwash/pos': ['CASHIER', 'SUPERVISOR'],
+    '/carwash': ['ATTENDANT', 'CASHIER', 'SUPERVISOR'],
     // CASHIER_CARWASH (CASHIER assigned to CARWASH) needs attendant commissions.
-    '/attendants': ['ATTENDANT', 'CASHIER', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
-    '/kds': ['KITCHEN', 'MANAGER', 'SUPERVISOR', 'ADMIN'],
+    '/attendants': ['ATTENDANT', 'CASHIER', 'SUPERVISOR'],
+    '/kds': ['KITCHEN', 'SUPERVISOR'],
   };
   return allowedRoles[path]?.includes(upperRole) ?? false;
 }
