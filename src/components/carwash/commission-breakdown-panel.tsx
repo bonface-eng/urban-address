@@ -13,7 +13,7 @@ import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
 import { collection, query, orderBy } from '@/lib/db';
 import { getAuth } from '@/lib/db';
 import { toast } from '@/hooks/use-toast';
-import { buildCommissionBreakdown } from '@/lib/carwash-commissions-view';
+import { buildCommissionBreakdown, type AttendantAccountLike } from '@/lib/carwash-commissions-view';
 const formatMoney = (n:number)=> (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 type CarwashJob = any; type InventoryItem = any; type CustomerOrder = any;
 
@@ -42,12 +42,14 @@ export function CommissionBreakdownPanel({
   orders,
   canPayout,
   canManageRates,
+  attendants = [],
 }: {
   jobs: CarwashJob[];
   services: InventoryItem[];
   orders: CustomerOrder[];
   canPayout: boolean;
   canManageRates: boolean;
+  attendants?: AttendantAccountLike[];
 }) {
   const firestore = useDb();
   const [selectedAttendant, setSelectedAttendant] = useState<string>('all');
@@ -91,8 +93,9 @@ export function CommissionBreakdownPanel({
     jobs: jobs || [],
     services: (services || []) as InventoryItem[],
     payouts,
+    attendants,
     ordersById,
-  }), [ledgerRows, jobs, services, payouts, ordersById]);
+  }), [ledgerRows, jobs, services, payouts, attendants, ordersById]);
 
   const visibleRows = useMemo(() => {
     const rows = selectedAttendant === 'all'
@@ -162,13 +165,13 @@ export function CommissionBreakdownPanel({
   };
 
   const ruleExample = useMemo(() => {
-    const svc = (services || []).find(s => Number(s.price) > 0 && Number(s.commission) > 0);
-    if (!svc) return null;
-    const base = Number(svc.price);
-    const rate = Number(svc.commission);
+    const example = svc.find(s => Number(s.price) > 0 && Number(s.commission) > 0);
+    if (!example) return null;
+    const base = Number(example.price);
+    const rate = Number(example.commission);
     const commission = Math.round((base * rate) / 100 * 100) / 100;
-    return { name: svc.name, base, rate, commission };
-  }, [services]);
+    return { name: example.name, base, rate, commission };
+  }, [svc]);
 
   return (
     <div className="space-y-4">
@@ -231,7 +234,7 @@ export function CommissionBreakdownPanel({
         <CardHeader className="border-b border-zinc-100 py-4 flex-row items-center justify-between gap-3">
           <div>
             <CardTitle className="text-sm font-black uppercase tracking-widest">Per-attendant commissions (ledger)</CardTitle>
-            <p className="text-[10px] text-zinc-500 mt-1">Vehicles = distinct paid tickets with a posted commission entry. Totals equal the sum of rows.</p>
+            <p className="text-[10px] text-zinc-500 mt-1">Every active attendant account is listed. Earnings come from posted ledger entries; vehicles are distinct paid tickets.</p>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={exportCsv}><Download className="h-3.5 w-3.5" /> Export CSV</Button>
@@ -258,7 +261,11 @@ export function CommissionBreakdownPanel({
                 )}
                 {breakdown.perAttendant.map((a) => (
                   <TableRow key={a.attendantId} className={selectedAttendant === a.attendantId ? 'bg-primary/5' : ''} onClick={() => setSelectedAttendant(a.attendantId === selectedAttendant ? 'all' : a.attendantId)}>
-                    <TableCell className="pl-5 font-semibold cursor-pointer">{a.attendantName}</TableCell>
+                    <TableCell className="pl-5 font-semibold cursor-pointer">
+                      <div>{a.attendantName}</div>
+                      {a.email && <div className="mt-0.5 text-[10px] font-normal text-zinc-500">{a.email}</div>}
+                      {a.accountStatus && a.accountStatus !== 'active' && <Badge variant="outline" className="mt-1 text-[9px]">{a.accountStatus}</Badge>}
+                    </TableCell>
                     <TableCell className="text-right">{a.vehicles}</TableCell>
                     <TableCell className="text-right">KES {formatMoney(a.salesValue)}</TableCell>
                     <TableCell className="text-right font-bold">KES {formatMoney(a.earned)}</TableCell>
@@ -288,7 +295,7 @@ export function CommissionBreakdownPanel({
             <div className="border-t border-zinc-100 p-3">
               <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 mb-2">Payout history (reprint saved receipt)</p>
               <div className="flex flex-wrap gap-2">
-                {payouts.slice(0, 8).map((p: any, i: number) => (
+                {payouts.map((p: any, i: number) => (
                   <Button key={p.id || i} type="button" variant="outline" size="sm" className="text-[10px]" onClick={() => setReceipt({ ...p, attendant_name: p.attendantName, payment_method: p.paymentMethod, receipt_no: p.receiptNo, earned_total: p.earnedTotal, previously_paid: p.previouslyPaid, outstanding_before: p.outstandingBefore, outstanding_after: p.outstandingAfter, amount: p.amount, reference: p.reference, createdAt: p.createdAt, cashierEmail: p.actorEmail || '' })}>
                     Reprint · {p.attendantName || 'Attendant'} · KES {formatMoney(p.amount)}
                   </Button>

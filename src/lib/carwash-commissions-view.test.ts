@@ -26,6 +26,11 @@ describe('buildCommissionBreakdown', () => {
     ledger, jobs,
     services: [{ id: 's1', name: 'Normal Wash', price: 300 }, { id: 's2', name: 'Mystery Service', price: null }],
     payouts: [{ attendantId: 'att-1', amount: 40 }],
+    attendants: [
+      { id: 'att-1', uid: 'att-1', displayName: 'Alex', email: 'alex@example.test', status: 'active' },
+      { id: 'att-2', uid: 'att-2', displayName: 'Beth', email: 'beth@example.test', status: 'active' },
+      { id: 'att-3', uid: 'att-3', displayName: 'Charlie', email: 'charlie@example.test', status: 'active' },
+    ],
     ordersById: { 'ord-1': { plateNumber: 'KAA 123A' } },
     now: NOW,
   });
@@ -42,6 +47,15 @@ describe('buildCommissionBreakdown', () => {
     expect(alex.unpaid).toBe(50);
     expect(alex.averagePerVehicle).toBe(45);
     expect(alex.rows[0].plate).toBe('KAA 123A');
+  });
+
+  it('includes every active attendant account, including accounts with no commission yet', () => {
+    const charlie = result.perAttendant.find(a => a.attendantId === 'att-3')!;
+    expect(charlie).toMatchObject({ attendantName: 'Charlie', email: 'charlie@example.test', accountStatus: 'active' });
+    expect(charlie.earned).toBe(0);
+    expect(charlie.paid).toBe(0);
+    expect(charlie.unpaid).toBe(0);
+    expect(charlie.rows).toEqual([]);
   });
 
   it('flags duplicate jobs, stuck jobs and missing-price services', () => {

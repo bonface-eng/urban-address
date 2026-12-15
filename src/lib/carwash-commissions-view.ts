@@ -54,6 +54,15 @@ export interface PayoutLike {
   amount: number | string;
 }
 
+export interface AttendantAccountLike {
+  id?: string | null;
+  uid?: string | null;
+  displayName?: string | null;
+  email?: string | null;
+  status?: string | null;
+  disabled?: boolean | null;
+}
+
 export interface CommissionRow {
   ticketId: string;
   date: string;
@@ -69,6 +78,8 @@ export interface CommissionRow {
 export interface AttendantCommissionSummary {
   attendantId: string;
   attendantName: string;
+  email?: string;
+  accountStatus?: string;
   vehicles: number;
   salesValue: number;
   earned: number;
@@ -104,6 +115,7 @@ export function buildCommissionBreakdown(input: {
   jobs: JobLike[];
   services: ServiceLike[];
   payouts?: PayoutLike[];
+  attendants?: AttendantAccountLike[];
   ordersById?: Record<string, { plateNumber?: string | null }>;
   periodStart?: number;
   periodEnd?: number;
@@ -150,16 +162,30 @@ export function buildCommissionBreakdown(input: {
     payoutsByAttendant.set(p.attendantId, sumMoney([payoutsByAttendant.get(p.attendantId) || 0, num(p.amount)]));
   }
 
-  const byAttendant = new Map<string, AttendantCommissionSummary & { tickets: Set<string> }>();
+  const byAttendant = new Map<string, AttendantCommissionSummary & { tickets: Set<string>; aliases: Set<string> }>();
   const ensure = (id: string, name: string) => {
+    if (!id) return null;
     if (!byAttendant.has(id)) {
-      byAttendant.set(id, { attendantId: id, attendantName: name || id, vehicles: 0, salesValue: 0, earned: 0, paid: 0, unpaid: 0, averagePerVehicle: 0, rows: [], tickets: new Set() });
+      byAttendant.set(id, { attendantId: id, attendantName: name || id, vehicles: 0, salesValue: 0, earned: 0, paid: 0, unpaid: 0, averagePerVehicle: 0, rows: [], tickets: new Set(), aliases: new Set([id]) });
     }
     return byAttendant.get(id)!;
   };
 
+  // Seed every active attendant account so staff with no ledger entries still
+  // appear with zero earned/paid/unpaid totals.
+  for (const account of input.attendants || []) {
+    const id = String(account.uid || account.id || '').trim();
+    const att = ensure(id, String(account.displayName || id));
+    if (!att) continue;
+    if (account.id) att.aliases.add(String(account.id));
+    if (account.uid) att.aliases.add(String(account.uid));
+    att.email = String(account.email || '');
+    att.accountStatus = account.disabled ? 'disabled' : String(account.status || 'active');
+  }
+
   for (const e of posted) {
     const att = ensure(e.attendantId, e.attendantName || '');
+    if (!att) continue;
     if (!att.attendantName && e.attendantName) att.attendantName = e.attendantName;
     att.tickets.add(e.ticketId);
     att.earned = sumMoney([att.earned, num(e.commissionAmount)]);
@@ -179,6 +205,7 @@ export function buildCommissionBreakdown(input: {
   for (const e of ledger) {
     if (String(e.status || '').toUpperCase() !== 'PENDING_REVIEW') continue;
     const att = ensure(e.attendantId, e.attendantName || '');
+    if (!att) continue;
     att.rows.push({
       ticketId: e.ticketId,
       date: e.createdAt ? new Date(toMs(e.createdAt)).toISOString() : '',
@@ -194,7 +221,9 @@ export function buildCommissionBreakdown(input: {
 
   const perAttendant: AttendantCommissionSummary[] = [];
   for (const att of byAttendant.values()) {
-    const sales = sumMoney(jobsInPeriod.filter(j => j.attendantId === att.attendantId).map(j => num(j.price)));
+    const sales = sumMoney(jobsInPeriod
+      .filter(j => att.aliases.has(String(j.attendantId || '')) || String(j.attendantName || '').toLowerCase() === att.attendantName.toLowerCase())
+      .map(j => num(j.price)));
     const paid = payoutsByAttendant.get(att.attendantId) || 0;
     att.vehicles = att.tickets.size;
     att.salesValue = sales;
@@ -202,7 +231,7 @@ export function buildCommissionBreakdown(input: {
     att.unpaid = sumMoney([att.earned, -paid]);
     att.averagePerVehicle = att.vehicles > 0 ? sumMoney([att.earned / att.vehicles]) : 0;
     att.rows.sort((a, b) => b.date.localeCompare(a.date));
-    const { tickets: _tickets, ...summary } = att;
+    const { tickets: _tickets, aliases: _aliases, ...summary } = att;
     perAttendant.push(summary);
   }
   perAttendant.sort((a, b) => b.earned - a.earned || a.attendantName.localeCompare(b.attendantName));
