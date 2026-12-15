@@ -614,6 +614,7 @@ export default function AttendantsPage() {
             services={[] as any}
             orders={[] as any}
             attendants={(staff || []) as any}
+            ledger={(allCommissionEntries || []) as any}
             canPayout={isSuperAdmin || hasFeature('carwash.commission_payouts','manage')}
             canManageRates={isSuperAdmin || hasFeature('carwash.commission_rates','manage')}
           />
