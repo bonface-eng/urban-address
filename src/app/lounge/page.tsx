@@ -814,17 +814,17 @@ export default function LoungePOS() {
             </div>
             <div className="p-8 space-y-4">
                <button 
-                onClick={() => { const periodPaid = todayOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'LOUNGE', reportType: 'X-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
+                onClick={() => { const periodPaid = historicalLoungeOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'LOUNGE', reportType: 'X-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
                 className="w-full p-6 bg-zinc-50 rounded-2xl border border-zinc-100 text-left hover:bg-zinc-100 transition-all group flex items-center justify-between"
                >
                   <div>
                      <p className="text-xs font-black uppercase text-zinc-900">X-Report</p>
-                     <p className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1">Mid-shift summary (Active)</p>
+                     <p className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1">Mid-shift summary (Historical)</p>
                   </div>
                   <ChevronRight className="w-4 h-4 text-zinc-200 group-hover:text-primary transition-all" />
                </button>
                <button 
-                onClick={() => { const periodPaid = todayOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'LOUNGE', reportType: 'Z-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
+                onClick={() => { const periodPaid = historicalLoungeOrders || []; const total = sumMoney(periodPaid.map(o => o.total)); setReceiptData({ type: 'SYSTEM-REPORT', businessType: 'LOUNGE', reportType: 'Z-REPORT', total, timestamp: Date.now(), items: [{ name: "Gross Sales", quantity: 1, price: total }] }); setCheckoutStep('SUCCESS'); setIsReportOpen(false); setIsCartOpen(true); }}
                 className="w-full p-6 bg-zinc-50 rounded-2xl border border-zinc-100 text-left hover:bg-zinc-100 transition-all group flex items-center justify-between"
                >
                   <div>

@@ -106,6 +106,8 @@ export function canRoleAccessUnitPath(
   assignedUnits: string[] = [],
 ): boolean {
   const upperRole = String(role || '').trim().toUpperCase();
+  // ADMIN and SUPER_ADMIN have unrestricted access to all paths.
+  if (upperRole === 'ADMIN' || upperRole === 'SUPER_ADMIN') return true;
   const unitForPath: Record<string, string> = {
     '/lounge': 'LOUNGE', '/store': 'STORE', '/carwash/pos': 'CARWASH',
     '/carwash': 'CARWASH', '/attendants': 'CARWASH', '/kds': 'LOUNGE',
