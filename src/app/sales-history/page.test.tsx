@@ -32,4 +32,20 @@ describe('Sales Ledger & Clearance', () => {
     expect(screen.getByText(/PENDING BACKLOG/i)).toBeInTheDocument();
     expect(screen.getAllByText(/KES 1,000/i).length).toBeGreaterThan(0);
   });
+
+  it('shows pending/held lounge bills in transaction history (same record)', async () => {
+    mockUseCollection.mockReturnValue({
+      data: [
+        { id: 'HELD-LOUNGE-1', type: 'LOUNGE', total: 2500, status: 'PENDING', timestamp: Date.now(), cashierName: 'Jane Maina', tableNumber: '04' }
+      ],
+      loading: false
+    });
+
+    render(<SalesHistoryPage />);
+
+    // Default tab is Audit/History - held bill must be visible there.
+    expect(screen.getByText(/PENDING \/ HELD/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/KES 2,500/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Jane Maina/i)).toBeInTheDocument();
+  });
 });

@@ -200,8 +200,11 @@ export default function SalesHistoryPage() {
           if (!isAdmin && o.cashierId !== profile?.uid) return false;
         }
       } else {
-        // Audit tab shows finalized orders
-        if (o.status === 'PENDING') return false;
+        // Transaction History shows all states (pending/held, paid/completed, cancelled)
+        // so held bills are visible in history and checkout updates remain traceable.
+        if ((o.type === 'LOUNGE' || o.type === 'STORE') && o.status === 'PENDING') {
+          if (!isAdmin && o.cashierId !== profile?.uid) return false;
+        }
       }
 
       const matchesUnit = filterUnit === 'ALL' || o.type === filterUnit;
@@ -568,7 +571,12 @@ export default function SalesHistoryPage() {
                   <TableCell className="text-center"><Badge variant="outline" className="text-[7px] font-black uppercase border-zinc-100">{order.type}</Badge></TableCell>
                   <TableCell className="text-right font-black">KES {order.total.toLocaleString()}</TableCell>
                   <TableCell className="text-center">
-                    <Badge className={cn("text-[8px] font-black uppercase px-3 h-5 border-none", order.status === 'PAID' ? "bg-green-50 text-green-600" : "bg-amber-50 text-amber-600")}>{order.status}</Badge>
+                    <Badge className={cn(
+                      "text-[8px] font-black uppercase px-3 h-5 border-none",
+                      order.status === 'PAID' ? "bg-green-50 text-green-600"
+                        : order.status === 'CANCELLED' ? "bg-red-50 text-red-600"
+                        : "bg-amber-50 text-amber-600"
+                    )}>{order.status === 'PENDING' ? 'PENDING / HELD' : order.status}</Badge>
                   </TableCell>
                   <TableCell className="pr-8 text-right">
                     <div className="flex items-center justify-end gap-2">
