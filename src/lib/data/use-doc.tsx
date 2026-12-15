@@ -63,19 +63,20 @@ export function useDoc<T = DocumentData>(docRef: DocumentReference<any> | null) 
             );
           }
 
-          prevDataRef.current = '';
           setError(toPublicServiceError(err) as FirestoreError);
           setLoading(false);
-          setData(null);
+          // Preserve last known-good data on transient/background errors.
+          // Wiping data here can incorrectly downgrade an authenticated staff
+          // session to "no profile/access" and blank the workspace nav.
+          setData((prev) => (prevDataRef.current ? prev : prev));
         }
       );
     } catch (e: any) {
       console.error('Failed to establish realtime listener:', e);
       if (active) {
-        prevDataRef.current = '';
         setLoading(false);
         setError(toPublicServiceError(e) as FirestoreError);
-        setData(null);
+        setData((prev) => (prevDataRef.current ? prev : prev));
       }
       return;
     }

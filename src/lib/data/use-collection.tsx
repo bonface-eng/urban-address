@@ -80,19 +80,22 @@ export function useCollection<T = DocumentData>(
             );
           }
 
-          hasReceivedSnapshotRef.current = false;
           setError(toPublicServiceError(err) as FirestoreError);
           setLoading(false);
-          setData([]);
+          // Preserve last known-good data on transient/background errors.
+          // Clearing to [] would falsely turn "loaded" into "empty/no access"
+          // (e.g. profile/permission reads), which makes the workspace nav disappear.
+          // New query identities reset state at effect start; logout/account switch
+          // changes query identity so stale user data is not retained.
+          setData((prev) => (hasReceivedSnapshotRef.current ? prev : prev ?? null));
         }
       );
     } catch (e: any) {
       console.error('Failed to establish realtime listener:', e);
       if (active) {
-        hasReceivedSnapshotRef.current = false;
         setLoading(false);
         setError(toPublicServiceError(e) as FirestoreError);
-        setData([]);
+        setData((prev) => (hasReceivedSnapshotRef.current ? prev : prev ?? null));
       }
     }
 
