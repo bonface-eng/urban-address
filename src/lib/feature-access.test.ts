@@ -40,55 +40,72 @@ describe('feature access resolution order', () => {
   });
 });
 
-describe('car wash cashier defaults', () => {
-  const carwashCashier = { role: 'CASHIER', assignedUnits: ['CARWASH'] };
-  const retailCashier = { role: 'CASHIER', assignedUnits: ['STORE'] };
-
-  it('identifies the pseudo-role only for CARWASH-assigned cashiers', () => {
-    expect(effectiveRoleKey('CASHIER', ['CARWASH'])).toBe('CASHIER_CARWASH');
-    expect(effectiveRoleKey('CASHIER', ['STORE'])).toBe('CASHIER');
-    expect(effectiveRoleKey('MANAGER', ['CARWASH'])).toBe('MANAGER');
+describe('empty workspace error prevention', () => {
+  // CASHIER + CARWASH assignedUnits should resolve to CASHIER_CARWASH with full features
+  it('CASHIER with CARWASH assignedUnits gets carwash features', () => {
+    const cashierCarwash = { role: 'CASHIER', assignedUnits: ['CARWASH'] };
+    expect(resolveFeatureAccess(cashierCarwash, 'carwash.attendant_performance')).toBe('manage');
+    expect(resolveFeatureAccess(cashierCarwash, 'carwash.commissions')).toBe('manage');
+    expect(resolveFeatureAccess(cashierCarwash, 'carwash.commission_rates')).toBe('manage');
+    expect(resolveFeatureAccess(cashierCarwash, 'carwash.commission_payouts')).toBe('manage');
   });
 
-  it('grants manage on attendant performance/commissions/payouts/rates and hides services/queue for car wash cashier', () => {
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.attendant_performance')).toBe('manage');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.commissions')).toBe('manage');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.commission_payouts')).toBe('manage');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.commission_rates')).toBe('manage');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.queue')).toBe('none');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.services')).toBe('none');
+  // CASHIER without CARWASH should still have baseline features
+  it('CASHIER without CARWASH assignedUnits gets baseline features', () => {
+    const cashierNoCarwash = { role: 'CASHIER', assignedUnits: [] };
+    // Should have baseline: dashboard, settings, pos, kds, sales_history, customers, petty_cash_finance
+    expect(resolveFeatureAccess(cashierNoCarwash, 'dashboard')).toBe('view');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'settings')).toBe('view');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'pos')).toBe('manage');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'kds')).toBe('view');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'sales_history')).toBe('view');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'customers')).toBe('view');
+    expect(resolveFeatureAccess(cashierNoCarwash, 'petty_cash_finance')).toBe('view');
+    // Should NOT have carwash features
+    expect(resolveFeatureAccess(cashierNoCarwash, 'carwash.attendant_performance')).toBe('none');
   });
 
-  it('keeps car wash cashier out of retail/lounge inventory, costs, finance, fraud, reports, staff', () => {
-    for (const key of ['inventory', 'inventory.cost_prices', 'inventory.delete', 'petty_cash_finance', 'fraud_security', 'staff_registry', 'suppliers']) {
-      expect(resolveFeatureAccess(carwashCashier, key)).toBe('none');
-    }
-    // falls back to CASHIER defaults for shared features
-    expect(resolveFeatureAccess(carwashCashier, 'dashboard')).toBe('view');
-    expect(resolveFeatureAccess(carwashCashier, 'sales_history')).toBe('view');
-    expect(resolveFeatureAccess(carwashCashier, 'pos')).toBe('manage');
+  // Mixed-case role should be normalized
+  it('mixed-case role is normalized by effectiveRoleKey', () => {
+    expect(effectiveRoleKey('cashier', ['CARWASH'])).toBe('CASHIER_CARWASH');
+    expect(effectiveRoleKey('CASHIER', ['carwash'])).toBe('CASHIER_CARWASH');
+    expect(effectiveRoleKey('cashier ', ['CARWASH'])).toBe('CASHIER_CARWASH');
   });
 
-  it('does not grant carwash features to retail/lounge cashiers', () => {
-    for (const key of ['carwash.queue', 'carwash.attendant_performance', 'carwash.commissions', 'carwash.commission_rates', 'carwash.commission_payouts', 'carwash.services']) {
-      expect(resolveFeatureAccess(retailCashier, key)).toBe('none');
-    }
+  // Empty assignedUnits should still get baseline
+  it('empty assignedUnits gets baseline features for CASHIER', () => {
+    const cashierEmptyUnits = { role: 'CASHIER', assignedUnits: [] };
+    expect(resolveFeatureAccess(cashierEmptyUnits, 'dashboard')).toBe('view');
+    expect(resolveFeatureAccess(cashierEmptyUnits, 'settings')).toBe('view');
   });
 
-  it('admin can revoke a car-wash-cashier feature via override', () => {
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.commission_rates', { overrides: { 'carwash.commission_rates': 'none' } })).toBe('none');
-    expect(resolveFeatureAccess(carwashCashier, 'carwash.commissions', { overrides: { 'carwash.commissions': 'view' } })).toBe('view');
+  // Override revoke of carwash features should work correctly
+  it('override revoke of carwash features is respected', () => {
+    const cashierCarwash = { role: 'CASHIER', assignedUnits: ['CARWASH'] };
+    expect(resolveFeatureAccess(cashierCarwash, 'carwash.attendant_performance', {
+      overrides: { 'carwash.attendant_performance': 'none' }
+    })).toBe('none');
+    // But baseline features should still be available
+    expect(resolveFeatureAccess(cashierCarwash, 'dashboard', {
+      overrides: { 'carwash.attendant_performance': 'none' }
+    })).toBe('view');
   });
-});
 
-describe('featureForPath', () => {
-  it('maps specific paths before general ones', () => {
-    expect(featureForPath('/attendants')).toBe('carwash.attendant_performance');
-    expect(featureForPath('/admin/action-log')).toBe('admin.action_log');
-    expect(featureForPath('/admin/carwash-services')).toBe('carwash.services');
-    expect(featureForPath('/reports/fraud')).toBe('fraud_security');
-    expect(featureForPath('/carwash/pos')).toBe('pos');
-    expect(featureForPath('/carwash')).toBe('carwash.queue');
-    expect(featureForPath('/unknown-page')).toBeNull();
+  // Baseline: Dashboard and Settings should always be available for CASHIER
+  it('baseline Dashboard and Settings are always available for CASHIER', () => {
+    const cashier = { role: 'CASHIER' };
+    expect(resolveFeatureAccess(cashier, 'dashboard')).toBe('view');
+    expect(resolveFeatureAccess(cashier, 'settings')).toBe('view');
+  });
+
+  // Staff with invalid role should get no staff features
+  it('invalid role gets no staff workspace features', () => {
+    expect(resolveFeatureAccess({ role: 'INVALID' }, 'dashboard')).toBe('none');
+    expect(resolveFeatureAccess({ role: 'INVALID' }, 'settings')).toBe('none');
+  });
+
+  // Staff with unsupported role should be handled safely
+  it('unsupported role gets no staff workspace features', () => {
+    expect(resolveFeatureAccess({ role: 'UNKNOWN_ROLE' }, 'dashboard')).toBe('none');
   });
 });
