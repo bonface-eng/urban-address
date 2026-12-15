@@ -154,7 +154,9 @@ export function resolveFeatureAccess(
   const override = maps.overrides?.[featureKey];
   if (override) return override;
 
-  const defaults = maps.defaults ?? ROLE_DEFAULTS;
+  const defaults = maps.defaults && Object.keys(maps.defaults).length > 0
+  ? { ...ROLE_DEFAULTS, ...maps.defaults }
+  : ROLE_DEFAULTS;
   const roleKey = effectiveRoleKey(role, subject.assignedUnits);
   const byRoleKey = defaults[roleKey]?.[featureKey];
   if (byRoleKey) return byRoleKey;
