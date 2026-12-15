@@ -242,14 +242,15 @@ export default function SignUpPage() {
           { merge: true }
         );
       }
-      if (!userSnap.exists()) await notifyTelegramClientEvent(result.user, { type: 'SIGNUP', name: result.user.displayName || name });
-      if (marketingOptIn) {
-        const idToken = await result.user.getIdToken();
-        await fetch('/api/email/preferences', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken },
-          body: JSON.stringify({ marketingOptIn: true }),
-        });
+      if (!userSnap.exists()) {
+        if (marketingOptIn) {
+          const idToken = await result.user.getIdToken();
+          await fetch('/api/email/preferences', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken },
+            body: JSON.stringify({ marketingOptIn: true }),
+          });
+        }
       }
       toast({ title: 'Welcome', description: 'Your account is ready.' });
     } catch (error: any) {

@@ -344,7 +344,6 @@ export default function StorePOS() {
     batch.commit()
       .then(async () => {
         const finalReceipt = { ...orderData, id: orderRef.id };
-        await notifyCommittedSale(user, orderRef.id);
         await HardwareService.printReceipt(finalReceipt);
         setReceiptData(finalReceipt);
         setCheckoutStep('SUCCESS');
@@ -418,7 +417,6 @@ export default function StorePOS() {
     if (!snapshot.exists()) return;
     const finalReceipt = { ...snapshot.data(), id: snapshot.id };
     // Dispatch only after the server-confirmed M-Pesa order is marked PAID.
-    await notifyCommittedSale(user, orderId);
     await HardwareService.printReceipt(finalReceipt);
     setReceiptData(finalReceipt);
     setCheckoutStep('SUCCESS');

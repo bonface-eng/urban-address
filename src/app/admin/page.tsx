@@ -163,7 +163,6 @@ const ACCESS_PAGES: Array<{ label: string; href: string; icon: React.ElementType
   { label: 'Support Inbox', href: '/admin/support', icon: MessageSquare, group: 'Governance' },
   { label: 'OS Documents', href: '/admin/documents', icon: FileText, group: 'Governance' },
   { label: 'Email Communications', href: '/admin/email', icon: Mail, group: 'Governance', superOnly: true },
-  { label: 'Telegram Management', href: '/admin/telegram', icon: Send, group: 'Governance', superOnly: true },
   { label: 'Help Guide', href: '/admin/help', icon: BookOpen, group: 'Governance' },
 ];
 

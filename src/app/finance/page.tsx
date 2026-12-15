@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/shared/page-layout';
 import { useBusinessClock } from '@/hooks/use-business-clock';
 
 import React, { useMemo, useState } from 'react';
-import { 
+import {
   Wallet, 
   Plus, 
   ArrowUpRight, 
@@ -50,7 +50,6 @@ import { useProfile } from '@/hooks/use-profile';
 import { toast } from '@/hooks/use-toast';
 import { exportAsReceiptText } from '@/lib/csv-export';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
-import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { fromMinorUnits, sumMoney, toMinorUnits } from '@/lib/money';
 
 export default function FinanceDashboard() {
@@ -188,10 +187,6 @@ export default function FinanceDashboard() {
         branchId,
         timestamp: Date.now()
       });
-      void notifyTelegramClientEvent(auth?.currentUser || null, {
-        type: 'EXPENSE_CREATED', reference: expenseRef.id, amount: Number(amount), reason,
-        ...(branchId ? { branchId } : {})
-      });
       setIsDialogOpen(false);
       setAmount('');
       setReason('');
@@ -219,11 +214,6 @@ export default function FinanceDashboard() {
       });
       if (Math.abs(variance) >= 1) {
         const branchId = profile.activeBranchId || profile.branchIds?.[0] || undefined;
-        void notifyTelegramClientEvent(auth?.currentUser || null, {
-          type: 'PAYMENT_RECONCILIATION', reference: reconciliationRef.id, expected: expectedCash,
-          received: Number(actualCash), details: `Cash reconciliation variance: KES ${variance.toLocaleString()}`,
-          ...(branchId ? { branchId } : {})
-        });
       }
       setIsReconcileOpen(false);
       setActualCash('');

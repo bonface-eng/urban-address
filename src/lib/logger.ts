@@ -22,9 +22,6 @@ class UrbanLogger {
     const safeData = redact(data);
     if (level === 'ERROR') {
       console.error(prefix, safeMessage, safeData ?? '');
-      if (typeof window === 'undefined' && process.env.NODE_ENV !== 'test') {
-        void import('./telegram/system-alerts').then(({ notifyTelegramSystemError }) => notifyTelegramSystemError(safeMessage)).catch(() => undefined);
-      }
     }
     else if (level === 'WARN') console.warn(prefix, safeMessage, safeData ?? '');
     else if (level === 'DEBUG') {

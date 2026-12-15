@@ -4,7 +4,7 @@ import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createPinHash, verifyPinHash } from '@/lib/admin-auth';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
-import { notifyTelegramOperations } from '@/lib/telegram/notifications';
+
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -221,11 +221,7 @@ export async function POST(request: NextRequest) {
       const terminalName = String(
         deviceState.data()?.name || deviceState.data()?.terminalName || deviceState.data()?.label || deviceId
       ).slice(0, 80);
-      void notifyTelegramOperations({
-        type: 'SECURITY',
-        title: `POS SIGN-IN | ${terminalName.toUpperCase()}`,
-        message: `${staffName} (${targetRole}) switched in using a staff PIN on ${terminalName} (${deviceId}).`,
-      }).catch(() => undefined);
+
 
       return NextResponse.json({ customToken });
     }

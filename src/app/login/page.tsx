@@ -21,7 +21,6 @@ import { useProfile } from '@/hooks/use-profile';
 import { toast } from '@/hooks/use-toast';
 import { UserProfile } from '@/lib/types';
 import { getRoleHomeRoute } from '@/lib/role-routing';
-import { notifyTelegramClientEvent, notifyTelegramFailedSignIn } from '@/lib/telegram/client-events';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 import { cn } from '@/lib/utils';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
@@ -151,11 +150,9 @@ export default function LoginPage() {
         }).catch(() => undefined);
       }
 
-      void notifyTelegramClientEvent(result.user, { type: 'SIGNIN', method: 'GOOGLE' });
       router.replace(getPostLoginDestination(profileData, result.user.email));
     } catch (error: any) {
       if (error?.code !== 'auth/popup-closed-by-user') {
-        void notifyTelegramFailedSignIn(email);
         const code = error?.code || '';
         const description =
           code === 'auth/unauthorized-domain' || code === 'auth/operation-not-allowed'
@@ -228,7 +225,6 @@ export default function LoginPage() {
 
       router.replace(payload.redirectTo || '/');
     } catch (error: any) {
-      void notifyTelegramFailedSignIn(normalizedEmail);
       const message = error instanceof Error ? error.message : 'Invalid email or password.';
       setFormError(message);
       toast({

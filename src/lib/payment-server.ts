@@ -3,7 +3,6 @@ import { NextRequest } from 'next/server';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
 import { paymentReceiptEmail } from '@/lib/email/templates';
 import { sendTransactionalEmail } from '@/lib/resend';
-import { notifyTelegramSale } from '@/lib/telegram/notifications';
 import { calculateCartTotal, toMinorUnits } from '@/lib/money';
 
 export async function authenticatePaymentRequest(request: NextRequest) {
@@ -118,8 +117,6 @@ export async function markOrderPaid(input: {
       createdAt: Date.now(), attemptCount: 0
     });
   });
-
-  await notifyTelegramSale(input.orderId);
 
   await db.collection('audit_logs').add({
     action: 'PAYMENT_WEBHOOK_SYNC', userId: 'SYSTEM',

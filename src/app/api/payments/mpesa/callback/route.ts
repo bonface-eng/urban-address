@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbAdmin } from '@/lib/db/admin';
 import { markOrderPaid } from '@/lib/payment-server';
-import { notifyTelegramOperations } from '@/lib/telegram/notifications';
 export const runtime = 'nodejs';
 
 function darajaBase() {
@@ -37,7 +36,6 @@ export async function POST(request: NextRequest) {
     const orderDoc = query.docs[0];
     if (Number(callback.ResultCode) !== 0) {
       await orderDoc.ref.update({ paymentStatus: 'FAILED', paymentFailureReason: String(callback.ResultDesc || 'Payment cancelled'), paymentFailedAt: Date.now() });
-      await notifyTelegramOperations({ type: 'PAYMENT', title: 'M-Pesa payment failed', message: `Order ${orderDoc.id} payment failed: ${String(callback.ResultDesc || 'Payment cancelled').slice(0, 180)}.`, severity: 'WARNING' });
       return NextResponse.json({ ResultCode: 0, ResultDesc: 'Failure recorded' });
     }
     const shortcode = process.env.MPESA_SHORTCODE, passkey = process.env.MPESA_PASSKEY;

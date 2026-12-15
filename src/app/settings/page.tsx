@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity, Check, Globe, LogOut, MapPin, Monitor, Printer,
   RefreshCcw, ShieldCheck, Usb, UserCircle, Maximize2,
-  Settings2, Send
+  Settings2
 } from 'lucide-react';
 import { signOut, updateProfile } from '@/lib/db';
 import { addDoc, collection, doc, updateDoc } from '@/lib/db';
@@ -37,11 +37,6 @@ export default function ProfilePage() {
   const [address, setAddress] = useState('');
   const [mpesaNumber, setMpesaNumber] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const [telegramUserId, setTelegramUserId] = useState('');
-  const [telegramCode, setTelegramCode] = useState('');
-  const [telegramStep, setTelegramStep] = useState<'ID' | 'CODE' | 'LINKED'>('ID');
-  const [linkedTelegramId, setLinkedTelegramId] = useState('');
-  const [telegramBusy, setTelegramBusy] = useState(false);
   const [receiptSettingsOpen, setReceiptSettingsOpen] = useState(false);
   const [optionalPin, setOptionalPin] = useState('');
   const [savingPin, setSavingPin] = useState(false);
@@ -126,64 +121,6 @@ export default function ProfilePage() {
     }
   };
 
-
-  useEffect(() => {
-    if (!user || !role || role === 'CLIENT') return;
-    let cancelled = false;
-    user.getIdToken().then(token => fetch('/api/telegram/link', { headers: { Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store' } }))
-      .then(response => response.json())
-      .then(result => {
-        if (cancelled) return;
-        if (result.linked && result.telegramUserId) {
-          setLinkedTelegramId(String(result.telegramUserId));
-          setTelegramStep('LINKED');
-        }
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [user, role]);
-
-  const requestTelegramLink = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!user) return;
-    setTelegramBusy(true);
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch('/api/telegram/link', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'request', telegramUserId: telegramUserId.trim() }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not send Telegram verification code.');
-      setTelegramStep('CODE');
-      toast({ title: 'Verification code sent', description: 'Check your Telegram messages and enter the six-digit code here.' });
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Telegram connection failed', description: error instanceof Error ? error.message : 'Please try again.' });
-    } finally { setTelegramBusy(false); }
-  };
-
-  const confirmTelegramLink = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!user) return;
-    setTelegramBusy(true);
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch('/api/telegram/link', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'confirm', telegramUserId: telegramUserId.trim(), code: telegramCode.trim() }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not verify Telegram account.');
-      setLinkedTelegramId(String(result.telegramUserId));
-      setTelegramStep('LINKED');
-      setTelegramCode('');
-      toast({ title: 'Telegram connected', description: 'Your staff role and branch access have been applied automatically.' });
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Verification failed', description: error instanceof Error ? error.message : 'Check the code and try again.' });
-    } finally { setTelegramBusy(false); }
-  };
 
   const handlePrintModeChange = (mode: 'SERIAL' | 'PROXY' | 'NETWORK') => {
     HardwareService.setMode(mode);
@@ -344,34 +281,6 @@ export default function ProfilePage() {
             </Card>
           )}
 
-          {role && role !== 'CLIENT' && (
-            <Card className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="mb-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600"><Send className="h-5 w-5" /></div>
-                <div><h3 className="font-semibold text-zinc-900">Telegram notifications</h3><p className="text-xs text-zinc-500">Connect your staff account to the operations bot</p></div>
-                {telegramStep === 'LINKED' && <Badge className="ml-auto border-emerald-200 bg-emerald-50 text-emerald-700">Connected</Badge>}
-              </div>
-              {telegramStep === 'LINKED' ? (
-                <div className="space-y-3">
-                  <p className="text-sm text-zinc-600">Telegram account <span className="font-semibold text-zinc-900">{linkedTelegramId}</span> is linked to your staff profile.</p>
-                  <p className="text-xs leading-5 text-zinc-500">Your {role.toLowerCase()} role and assigned branch permissions are synchronized automatically. You can now receive relevant sales and operational notifications.</p>
-                </div>
-              ) : telegramStep === 'ID' ? (
-                <form onSubmit={requestTelegramLink} className="space-y-3">
-                  <p className="text-sm leading-5 text-zinc-600">Open the Urban Address bot in Telegram, press Start, then copy the numeric Telegram ID it displays.</p>
-                  <div className="space-y-1.5"><Label htmlFor="staff-telegram-id">Your Telegram user ID</Label><Input id="staff-telegram-id" inputMode="numeric" pattern="[0-9]{1,20}" required value={telegramUserId} onChange={event => setTelegramUserId(event.target.value)} placeholder="e.g. 123456789" className="h-11" /></div>
-                  <Button type="submit" disabled={telegramBusy} className="h-11 w-full">{telegramBusy ? <RefreshCcw className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{telegramBusy ? 'Sending verification…' : 'Verify Telegram ID'}</Button>
-                </form>
-              ) : (
-                <form onSubmit={confirmTelegramLink} className="space-y-3">
-                  <p className="text-sm leading-5 text-zinc-600">A six-digit code was sent to Telegram ID <span className="font-semibold text-zinc-900">{telegramUserId}</span>. Enter it below to finish linking.</p>
-                  <div className="space-y-1.5"><Label htmlFor="staff-telegram-code">Verification code</Label><Input id="staff-telegram-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={telegramCode} onChange={event => setTelegramCode(event.target.value.replace(/\D/g, '').slice(0,6))} placeholder="6-digit code" className="h-11 text-center text-lg tracking-[0.3em]" /></div>
-                  <Button type="submit" disabled={telegramBusy || telegramCode.length !== 6} className="h-11 w-full">{telegramBusy ? <RefreshCcw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{telegramBusy ? 'Verifying…' : 'Confirm and connect'}</Button>
-                  <Button type="button" variant="ghost" onClick={() => { setTelegramStep('ID'); setTelegramCode(''); }} className="h-10 w-full">Use a different Telegram ID</Button>
-                </form>
-              )}
-            </Card>
-          )}
 
           {(isSuperAdmin || role === 'MANAGER') && (
             <Card className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">

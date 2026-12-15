@@ -39,8 +39,6 @@ import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { CarWashServicePickerDialog } from '@/components/pos/carwash-service-picker-dialog';
 import { VEHICLE_MAKES, VEHICLE_MODELS, MAKE_LOGOS } from '@/lib/vehicle-data';
 import { useTerminal } from '@/hooks/use-terminal';
-import { notifyCommittedSale } from '@/lib/telegram/client-notifications';
-import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
 import { CustomerLookup } from '@/components/pos/customer-lookup';
 import { canStartCarwashCheckout } from '@/lib/pos/carwash-checkout';
@@ -679,15 +677,6 @@ export default function CarwashPOS() {
       .commit()
       .then(async () => {
         const finalReceipt = { ...orderData, id: orderRef.id };
-        await notifyCommittedSale(user, orderRef.id);
-        await notifyTelegramClientEvent(getAuth().currentUser, {
-          type: 'CARWASH_NEW',
-          jobId: orderRef.id,
-          plate: orderData.plateNumber,
-          service: cart.map((i) => i.name).join(', '),
-          attendant: attendantName,
-          amount: totalValue,
-        });
         await HardwareService.printReceipt(finalReceipt);
         setReceiptData(finalReceipt);
         setCheckoutStep('SUCCESS');

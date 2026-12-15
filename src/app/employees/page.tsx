@@ -6,7 +6,6 @@ import Link from 'next/link';
 
 import React, { useMemo, useState } from 'react';
 import { getAuth } from '@/lib/db';
-import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import {
   Search,
   Trash2,
@@ -197,7 +196,6 @@ export default function StaffDirectory() {
 
       if (!res.success) throw new Error(res.message);
 
-      void notifyTelegramClientEvent(getAuth().currentUser, { type: 'EMPLOYEE_CREATED', name: displayName, role });
       await addDoc(collection(firestore, 'audit_logs'), {
         action: 'STAFF_PROVISIONED',
         userId: profile.uid,
@@ -239,12 +237,6 @@ export default function StaffDirectory() {
       });
       if (!res.success) throw new Error(res.message);
 
-      void notifyTelegramClientEvent(getAuth().currentUser, {
-        type: 'EMPLOYEE_ROLE_CHANGED',
-        name: displayName,
-        role,
-        previousRole: selectedUser.role,
-      });
       setIsEditOpen(false);
       resetForm();
       toast({ title: 'Staff Profile Updated' });

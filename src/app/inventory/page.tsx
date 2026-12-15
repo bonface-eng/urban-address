@@ -78,7 +78,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { notifyTelegramClientEvent } from '@/lib/telegram/client-events';
 import { Product, BusinessUnit, Order, ProductDepartment } from '@/lib/types';
 import { isCarwashServiceType, resolveCarwashServiceType, type CarwashServiceType } from '@/lib/carwash-service-type';
 import { useDb, useCollection, useMemoSupabase } from '@/lib/data';
@@ -348,14 +347,13 @@ export default function InventoryCatalogue() {
       toast({
         variant: "destructive",
         title: "Stock adjustment requires approval",
-        description: "Submit this change through the Urban Address Telegram bot using /request_stock_adjustment " + item.id + " " + (delta > 0 ? "+" : "") + delta + " REASON.",
+        description: "This stock change requires manager approval before it can be applied.",
       });
       return;
     }
     const newStock = Math.max(0, (item.stockLevel || 0) + delta);
     try {
       await updateDoc(doc(firestore, 'inventory', item.id!), { stockLevel: newStock, updatedAt: Date.now() });
-      await notifyTelegramClientEvent(getAuth().currentUser, { type: 'STOCK_ADJUSTMENT', item: item.name, before: item.stockLevel || 0, after: newStock, minimum: item.minStock || 0, unit: item.unit });
       await addDoc(collection(firestore, 'audit_logs'), {
         action: 'STOCK_ADJUSTMENT',
         userId: profile.uid,

@@ -51,7 +51,6 @@ import { CustomerLookup } from '@/components/pos/customer-lookup';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
 import { useTerminal } from '@/hooks/use-terminal';
-import { notifyCommittedSale } from '@/lib/telegram/client-notifications';
 import { 
   Select,
   SelectContent,
@@ -423,7 +422,6 @@ export default function LoungePOS() {
     batch.commit()
       .then(async () => {
         const finalReceipt = { ...orderData, id: orderRef.id };
-        await notifyCommittedSale(user, orderRef.id);
         await HardwareService.printReceipt(finalReceipt);
         setReceiptData(finalReceipt);
         setCheckoutStep('SUCCESS');
@@ -498,7 +496,6 @@ export default function LoungePOS() {
     if (!snapshot.exists()) return;
     const finalReceipt = { ...snapshot.data(), id: snapshot.id };
     // Dispatch only after the server-confirmed M-Pesa order is marked PAID.
-    await notifyCommittedSale(user, orderId);
     await HardwareService.printReceipt(finalReceipt);
     setReceiptData(finalReceipt);
     setCheckoutStep('SUCCESS');

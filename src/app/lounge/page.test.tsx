@@ -64,10 +64,6 @@ vi.mock('@/lib/hardware-service', () => ({
   HardwareService: { printReceipt: vi.fn().mockResolvedValue({ success: true }) },
 }));
 
-vi.mock('@/lib/telegram/client-notifications', () => ({
-  notifyCommittedSale: vi.fn().mockResolvedValue(undefined),
-}));
-
 import LoungePOS from './page';
 
 describe('Lounge POS Station Logic', () => {

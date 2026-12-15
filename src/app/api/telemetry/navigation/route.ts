@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as admin from '@/lib/db/admin';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
-import { notifyTelegramOperations } from '@/lib/telegram/notifications';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -68,14 +67,7 @@ export async function POST(request: NextRequest) {
       return true;
     });
 
-    if (shouldLog) {
-      const staffName = String(profile.displayName || profile.email || decoded.uid).slice(0, 120);
-      void notifyTelegramOperations({
-        type: 'SECURITY',
-        title: 'Staff page navigation',
-        message: `${staffName} (${role}) navigated from ${fromPath} to ${toPath}. Time: ${new Date(now).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })}.`,
-      }).catch(error => console.error('[TELEGRAM_NAVIGATION]', error));
-    }
+    // Navigation logging is persisted to Firestore above; no external notification required.
 
     return NextResponse.json({ ok: true, logged: shouldLog }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

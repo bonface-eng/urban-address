@@ -43,14 +43,6 @@ vi.mock('@/lib/hardware-service', () => ({
   HardwareService: { printReceipt: vi.fn().mockResolvedValue({ success: true }) },
 }));
 
-vi.mock('@/lib/telegram/client-notifications', () => ({
-  notifyCommittedSale: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('@/lib/telegram/client-events', () => ({
-  notifyTelegramClientEvent: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock('@/hooks/use-barcode-scanner', () => ({
   useBarcodeScanner: vi.fn(),
 }));
