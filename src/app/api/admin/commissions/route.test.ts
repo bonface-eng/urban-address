@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 const mockAuthorizeFeatureRequest = vi.fn();
 const mockGetSupabaseAdminClient = vi.fn();
 const mockRpc = vi.fn();
+const queryFilters: Array<[string, unknown]> = [];
 
 vi.mock('@/lib/admin-auth', () => ({
   authorizeFeatureRequest: (...args: any[]) => mockAuthorizeFeatureRequest(...args),
@@ -19,7 +20,7 @@ import { GET as GET_PAYOUTS } from './payouts/route';
 function makeBuilder(rows: any[] = []) {
   const builder: any = {
     select: () => builder,
-    eq: () => builder,
+    eq: (column: string, value: unknown) => { queryFilters.push([column, value]); return builder; },
     order: () => builder,
     range: () => builder,
     then: (resolve: any) => Promise.resolve({ data: rows, error: null }).then(resolve),
@@ -36,6 +37,7 @@ const CASHIER_CALLER = { uid: 'cashier-1', email: 'cw@test.com', role: 'CASHIER'
 describe('carwash commissions payout endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queryFilters.length = 0;
     mockGetSupabaseAdminClient.mockImplementation(() => ({
       rpc: mockRpc,
       from: (table: string) => table === 'admin_action_log'
@@ -136,6 +138,15 @@ describe('carwash commissions payout endpoints', () => {
     expect(body.duplicate).toBe(true);
     expect(body.receipt.receipt_no).toBe('CWP-ORIGINAL');
     expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits attendant payout receipt history to the signed-in attendant account', async () => {
+    mockAuthorizeFeatureRequest
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ uid: 'att-1', email: 'alex@test.com', role: 'ATTENDANT' });
+    const res = await GET_PAYOUTS(new NextRequest('http://localhost/api/admin/commissions/payouts'));
+    expect(res.status).toBe(200);
+    expect(queryFilters).toContainEqual(['target_id', 'att-1']);
   });
 
   it('returns saved payout receipts for authorized callers', async () => {
