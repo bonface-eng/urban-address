@@ -162,9 +162,20 @@ export function buildCommissionBreakdown(input: {
   const jobPriceByOrderService = new Map<string, number>();
   for (const j of completedJobsInPeriod) jobPriceByOrderService.set(jobKey(j), num(j.price));
 
+  const canonicalIdByAlias = new Map<string, string>();
+  for (const account of input.attendants || []) {
+    const canonicalId = String(account.uid || account.id || '').trim();
+    if (!canonicalId) continue;
+    canonicalIdByAlias.set(canonicalId, canonicalId);
+    if (account.id) canonicalIdByAlias.set(String(account.id), canonicalId);
+    if (account.uid) canonicalIdByAlias.set(String(account.uid), canonicalId);
+  }
+  const resolveAttendantId = (id: string) => canonicalIdByAlias.get(id) || id;
+
   const payoutsByAttendant = new Map<string, number>();
   for (const p of input.payouts || []) {
-    payoutsByAttendant.set(p.attendantId, sumMoney([payoutsByAttendant.get(p.attendantId) || 0, num(p.amount)]));
+    const id = resolveAttendantId(p.attendantId);
+    payoutsByAttendant.set(id, sumMoney([payoutsByAttendant.get(id) || 0, num(p.amount)]));
   }
 
   const byAttendant = new Map<string, AttendantCommissionSummary & { tickets: Set<string>; aliases: Set<string> }>();
@@ -189,8 +200,10 @@ export function buildCommissionBreakdown(input: {
   }
 
   for (const e of posted) {
-    const att = ensure(e.attendantId, e.attendantName || '');
+    const canonicalId = resolveAttendantId(e.attendantId);
+    const att = ensure(canonicalId, e.attendantName || '');
     if (!att) continue;
+    att.aliases.add(e.attendantId);
     if (!att.attendantName && e.attendantName) att.attendantName = e.attendantName;
     att.tickets.add(e.ticketId);
     att.earned = sumMoney([att.earned, num(e.commissionAmount)]);
@@ -209,8 +222,10 @@ export function buildCommissionBreakdown(input: {
   }
   for (const e of ledger) {
     if (String(e.status || '').toUpperCase() !== 'PENDING_REVIEW') continue;
-    const att = ensure(e.attendantId, e.attendantName || '');
+    const canonicalId = resolveAttendantId(e.attendantId);
+    const att = ensure(canonicalId, e.attendantName || '');
     if (!att) continue;
+    att.aliases.add(e.attendantId);
     att.rows.push({
       ticketId: e.ticketId,
       date: e.createdAt ? new Date(toMs(e.createdAt)).toISOString() : '',
