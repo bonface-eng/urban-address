@@ -19,6 +19,8 @@ const jobs = [
   // duplicate job for ord-2 (must not double-count sales)
   { id: 'j3', orderId: 'ord-2', attendantId: 'att-1', service: 'SUV Wash', price: 500, commission: 100, commissionReversedAmount: 0, commissionVerified: true, status: 'COMPLETED', timestamp: NOW - DAY },
   { id: 'j4', orderId: 'ord-9', attendantId: 'att-2', service: 'Normal Wash', price: 300, commission: 0, commissionVerified: false, status: 'QUEUED', timestamp: NOW - 9 * DAY },
+  // Completed work must count toward performance even if an old snapshot has not been verified.
+  { id: 'j5', orderId: 'ord-4', attendantId: 'att-1', service: 'Interior Vacuum', price: 200, commission: 0, commissionVerified: false, status: 'COMPLETED', timestamp: NOW - 2 * DAY },
 ];
 
 describe('buildCommissionBreakdown', () => {
@@ -42,7 +44,7 @@ describe('buildCommissionBreakdown', () => {
     expect(rowsSum).toBeCloseTo(alex.earned, 2);
     expect(alex.earned).toBe(90); // 90 + 100 - 100 reversal, duplicate entry ignored
     expect(alex.vehicles).toBe(2);
-    expect(alex.salesValue).toBe(800); // ord-1 300 + ord-2 500 (dup job not double-counted)
+    expect(alex.salesValue).toBe(1000); // completed ord-4 is counted; duplicate ord-2 is not
     expect(alex.paid).toBe(40);
     expect(alex.unpaid).toBe(50);
     expect(alex.averagePerVehicle).toBe(45);
