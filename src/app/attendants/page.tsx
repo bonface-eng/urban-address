@@ -65,7 +65,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from '@/lib/utils';
 import { useDb, useCollection } from '@/lib/data';
-import { collection, query, where, doc, addDoc, updateDoc } from '@/lib/db';
+import { collection, query, where, orderBy, doc, addDoc, updateDoc } from '@/lib/db';
 import { UserProfile, CarwashJob } from '@/lib/types';
 import { useProfile } from '@/hooks/use-profile';
 import { useFeatureAccess } from '@/hooks/use-feature-access';
@@ -77,16 +77,19 @@ import { HardwareService } from '@/lib/hardware-service';
 import { ReceiptPreview } from '@/components/pos/receipt-preview';
 import { sumMoney } from '@/lib/money';
 
+const EMPTY_COMMISSION_ENTRIES: any[] = [];
+
 export default function AttendantsPage() {
   const firestore = useDb();
   const { profile, isSuperAdmin } = useProfile();
   const { has: hasFeature } = useFeatureAccess();
+  const canManageAttendants = isSuperAdmin || hasFeature('staff_registry', 'manage');
   const [searchTerm, setSearchTerm] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingStaff, setEditingStaff] = useState<UserProfile | null>(null);
   const [userToDelete, setUserToDelete] = useState<UserProfile | null>(null);
-  const [dateFilter, setDateFilter] = useState<'TODAY' | 'YESTERDAY' | 'WEEK' | 'ALL' | 'CUSTOM'>('TODAY');
+  const [dateFilter, setDateFilter] = useState<'TODAY' | 'YESTERDAY' | 'WEEK' | 'ALL' | 'CUSTOM'>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   
@@ -107,8 +110,14 @@ export default function AttendantsPage() {
     return collection(firestore, 'carwash_jobs');
   }, [firestore]);
 
+  const commissionLedgerQuery = useMemo(() => {
+    if (!firestore) return null;
+    return query(collection(firestore, 'carwash_commission_ledger'), orderBy('createdAt', 'desc'));
+  }, [firestore]);
+
   const { data: staff, loading } = useCollection<UserProfile>(attendantsQuery);
   const { data: allActiveJobs } = useCollection<CarwashJob>(jobsQuery);
+  const { data: allCommissionEntries } = useCollection<any>(commissionLedgerQuery);
 
   const { startOfToday } = useBusinessClock();
 
@@ -117,10 +126,9 @@ export default function AttendantsPage() {
     const startOfYesterday = startOfToday - (24 * 60 * 60 * 1000);
     const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
 
-    return allActiveJobs.filter(job => {
-      // Earned commission must not be hidden behind a manual verification flag.
+    const completedInPeriod = allActiveJobs.filter(job => {
       // Completed carwash jobs are qualifying work; ledger entries remain the
-      // money source of truth in CommissionBreakdownPanel below.
+      // money source of truth for commission amounts.
       if (job.status !== 'COMPLETED') return false;
       if (dateFilter === 'CUSTOM') {
         const start = startDate ? new Date(startDate).setHours(0, 0, 0, 0) : 0;
@@ -132,39 +140,79 @@ export default function AttendantsPage() {
       if (dateFilter === 'WEEK') return job.timestamp >= startOfWeek;
       return true;
     });
+    const seen = new Set<string>();
+    return completedInPeriod.filter(job => {
+      const key = `${(job as any).orderId || job.id || ''}|${job.service || ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }, [allActiveJobs, dateFilter, startDate, endDate, startOfToday]);
+
+  const filteredLedgerByTime = useMemo(() => {
+    const startOfYesterday = startOfToday - (24 * 60 * 60 * 1000);
+    const startOfWeek = startOfToday - (7 * 24 * 60 * 60 * 1000);
+    const toMs = (value: unknown) => {
+      if (typeof value === 'number') return value;
+      const parsed = Date.parse(String(value || ''));
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    return (allCommissionEntries || []).filter((entry: any) => {
+      if (String(entry.status || '').toUpperCase() !== 'POSTED') return false;
+      const timestamp = toMs(entry.createdAt);
+      if (dateFilter === 'CUSTOM') {
+        const start = startDate ? new Date(startDate).setHours(0, 0, 0, 0) : 0;
+        const end = endDate ? new Date(endDate).setHours(23, 59, 59, 999) : Infinity;
+        return timestamp >= start && timestamp <= end;
+      }
+      if (dateFilter === 'TODAY') return timestamp >= startOfToday;
+      if (dateFilter === 'YESTERDAY') return timestamp >= startOfYesterday && timestamp < startOfToday;
+      if (dateFilter === 'WEEK') return timestamp >= startOfWeek;
+      return true;
+    });
+  }, [allCommissionEntries, dateFilter, startDate, endDate, startOfToday]);
 
   const filteredStaff = useMemo(() => {
     if (!staff) return [];
-    return staff.filter(s => 
-      s.displayName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.email.toLowerCase().includes(searchTerm.toLowerCase())
+    const search = searchTerm.toLowerCase();
+    return staff.filter(s =>
+      String(s.displayName || '').toLowerCase().includes(search) ||
+      String(s.email || '').toLowerCase().includes(search)
     );
   }, [staff, searchTerm]);
 
   const getAttendantStats = (attendant: UserProfile) => {
-    const jobs = filteredJobsByTime.filter(
-      j => j.attendantId === attendant.uid || (attendant.id && j.attendantId === attendant.id) || j.attendantId === attendant.displayName
-    );
+    const matchesAttendant = (id?: string | null, name?: string | null) =>
+      id === attendant.uid || id === attendant.id ||
+      String(name || '').trim().toLowerCase() === String(attendant.displayName || '').trim().toLowerCase();
+    const jobs = filteredJobsByTime.filter(j => matchesAttendant(j.attendantId, (j as any).attendantName));
+    const ledgerRows = filteredLedgerByTime.filter((entry: any) => matchesAttendant(entry.attendantId, entry.attendantName));
     const revenue = sumMoney(jobs.map(j => j.price || 0));
-    const commissions = sumMoney(jobs.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
+    // Commission is read only from the append-only ledger. Reversal rows carry
+    // negative amounts and therefore reduce earned commission exactly once.
+    const commissions = sumMoney(ledgerRows.map((entry: any) => entry.commissionAmount || 0));
     const tips = sumMoney(jobs.map(j => j.tip || 0));
-    return { 
-      revenue, 
-      commissions, 
-      tips, 
-      totalYield: sumMoney([commissions, tips]), 
-      count: jobs.length, 
-      jobs 
+    const ticketIds = new Set<string>();
+    ledgerRows.forEach((entry: any) => entry.ticketId && ticketIds.add(String(entry.ticketId)));
+    jobs.forEach(j => ticketIds.add(String((j as any).orderId || j.id || '')));
+    ticketIds.delete('');
+    return {
+      revenue,
+      commissions,
+      tips,
+      totalYield: sumMoney([commissions, tips]),
+      count: ticketIds.size,
+      jobs,
+      ledgerRows,
     };
   };
 
   const totals = useMemo(() => {
     const revenue = sumMoney(filteredJobsByTime.map(j => j.price || 0));
-    const commissions = sumMoney(filteredJobsByTime.map(j => Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0))));
+    const commissions = sumMoney(filteredLedgerByTime.map((entry: any) => entry.commissionAmount || 0));
     const tips = sumMoney(filteredJobsByTime.map(j => j.tip || 0));
     return { revenue, commissions, tips, totalPayouts: sumMoney([commissions, tips]) };
-  }, [filteredJobsByTime]);
+  }, [filteredJobsByTime, filteredLedgerByTime]);
 
   const handlePrintPayout = (attendant: UserProfile) => {
     const stats = getAttendantStats(attendant);
@@ -182,12 +230,20 @@ export default function AttendantsPage() {
       jobCount: stats.count,
       timestamp: Date.now(),
       period: dateFilter === 'CUSTOM' ? `${startDate} to ${endDate}` : dateFilter,
-      items: stats.jobs.map(j => ({
-        name: j.service,
-        plate: j.plateNumber,
-        price: sumMoney([Math.max(0, (j.commission || 0) - (j.commissionReversedAmount || 0)), j.tip || 0]),
-        time: new Date(j.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }))
+      items: [
+        ...stats.ledgerRows.map((entry: any) => ({
+          name: entry.serviceName || 'Car Wash service',
+          ticket: entry.ticketId,
+          price: Number(entry.commissionAmount) || 0,
+          time: new Date(typeof entry.createdAt === 'number' ? entry.createdAt : Date.parse(String(entry.createdAt || ''))).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        })),
+        ...stats.jobs.filter(j => Number(j.tip || 0) > 0).map(j => ({
+          name: `Tip · ${j.service || 'Car Wash'}`,
+          plate: j.plateNumber,
+          price: Number(j.tip) || 0,
+          time: new Date(j.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        })),
+      ]
     };
 
     setPayoutData(data);
@@ -395,10 +451,10 @@ export default function AttendantsPage() {
             <Download className="w-4 h-4 mr-2" /> Export
           </Button>
 
-          <Button onClick={() => { resetForm(); setIsDialogOpen(true); }} className="col-span-2 h-11 w-full rounded-md bg-zinc-900 text-[9px] font-black uppercase tracking-widest text-white shadow-md transition-all active:scale-95 hover:bg-zinc-800 sm:col-span-1 sm:h-14 sm:w-auto sm:rounded-none sm:px-8 sm:text-[10px]">
+          {canManageAttendants && <Button onClick={() => { resetForm(); setIsDialogOpen(true); }} className="col-span-2 h-11 w-full rounded-md bg-zinc-900 text-[9px] font-black uppercase tracking-widest text-white shadow-md transition-all active:scale-95 hover:bg-zinc-800 sm:col-span-1 sm:h-14 sm:w-auto sm:rounded-none sm:px-8 sm:text-[10px]">
                 <Plus className="w-5 h-5 text-primary" /> Add Staff
-              </Button>
-          <FullPageEditor open={isDialogOpen} title={editingStaff ? "Edit attendant" : "Add attendant"} description="Manage attendant account details." onClose={() => { setIsDialogOpen(false); resetForm(); }}>
+              </Button>}
+          {canManageAttendants && <FullPageEditor open={isDialogOpen} title={editingStaff ? "Edit attendant" : "Add attendant"} description="Manage attendant account details." onClose={() => { setIsDialogOpen(false); resetForm(); }}>
 
               
 
@@ -438,7 +494,7 @@ export default function AttendantsPage() {
                 </DialogFooter>
               </form>
             </div>
-          </FullPageEditor>
+          </FullPageEditor>}
         </div>
       </div>
 
@@ -459,8 +515,8 @@ export default function AttendantsPage() {
         </div>
         <div className="mt-3 grid grid-cols-[1fr_auto_auto] gap-2">
           <Button onClick={() => handlePrintPayout(attendant)} variant="outline" className="h-10 min-w-0 px-2 text-xs"><Printer className="mr-1.5 h-3.5 w-3.5" /> Pay slip</Button>
-          <Button onClick={() => openEdit(attendant)} variant="outline" size="icon" className="h-10 w-10" aria-label={"Edit " + attendant.displayName}><Edit2 className="h-4 w-4" /></Button>
-          <Button onClick={() => setUserToDelete(attendant)} variant="outline" size="icon" className="h-10 w-10 text-red-600 hover:bg-red-50" aria-label={"Remove " + attendant.displayName}><Trash2 className="h-4 w-4" /></Button>
+          {canManageAttendants && <Button onClick={() => openEdit(attendant)} variant="outline" size="icon" className="h-10 w-10" aria-label={"Edit " + attendant.displayName}><Edit2 className="h-4 w-4" /></Button>}
+          {canManageAttendants && <Button onClick={() => setUserToDelete(attendant)} variant="outline" size="icon" className="h-10 w-10 text-red-600 hover:bg-red-50" aria-label={"Remove " + attendant.displayName}><Trash2 className="h-4 w-4" /></Button>}
         </div>
       </Card>
     );
@@ -518,8 +574,8 @@ export default function AttendantsPage() {
                         >
                           <Printer className="w-3.5 h-3.5" /> Pay Slip
                         </Button>
-                        <Button onClick={() => openEdit(attendant)} variant="ghost" size="icon" className="h-10 w-10 text-zinc-200 hover:text-zinc-900 bg-zinc-50/50 rounded-none transition-all"><Edit2 className="w-4 h-4" /></Button>
-                        <Button onClick={() => setUserToDelete(attendant)} variant="ghost" size="icon" className="h-10 w-10 text-zinc-200 hover:text-red-500 bg-zinc-50/50 rounded-none transition-all"><Trash2 className="w-4 h-4" /></Button>
+                        {canManageAttendants && <Button onClick={() => openEdit(attendant)} variant="ghost" size="icon" className="h-10 w-10 text-zinc-200 hover:text-zinc-900 bg-zinc-50/50 rounded-none transition-all"><Edit2 className="w-4 h-4" /></Button>}
+                        {canManageAttendants && <Button onClick={() => setUserToDelete(attendant)} variant="ghost" size="icon" className="h-10 w-10 text-zinc-200 hover:text-red-500 bg-zinc-50/50 rounded-none transition-all"><Trash2 className="w-4 h-4" /></Button>}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -530,7 +586,7 @@ export default function AttendantsPage() {
         </CardContent>
       </Card>
 
-      <AlertDialog open={!!userToDelete} onOpenChange={(o) => !o && !isSubmitting && setUserToDelete(null)}>
+      {canManageAttendants && <AlertDialog open={!!userToDelete} onOpenChange={(o) => !o && !isSubmitting && setUserToDelete(null)}>
          <AlertDialogContent className="max-h-[90dvh] w-[calc(100vw-1.25rem)] max-w-[420px] overflow-y-auto rounded-xl border-none bg-white p-5 text-center shadow-2xl sm:rounded-none sm:p-10">
             <div className="w-20 h-20 rounded-none bg-red-50 flex items-center justify-center text-red-500 mx-auto mb-8 shadow-inner ring-8 ring-white">
                {isSubmitting ? <RefreshCcw className="w-10 h-10 animate-spin" /> : <XCircle className="w-10 h-10" />}
@@ -552,7 +608,7 @@ export default function AttendantsPage() {
                </AlertDialogAction>
             </AlertDialogFooter>
          </AlertDialogContent>
-      </AlertDialog>
+      </AlertDialog>}
 
 
       {(isSuperAdmin || hasFeature('carwash.commissions','view') || hasFeature('carwash.attendant_performance','view')) && (
@@ -562,9 +618,11 @@ export default function AttendantsPage() {
             <p className="text-xs text-zinc-500">Ledger-based commissions (deduped). Shows how each vehicle washed earns commission.</p>
           </div>
           <CommissionBreakdownPanel
-            jobs={(filteredJobsByTime as any) || []}
+            jobs={(allActiveJobs as any) || []}
             services={[] as any}
             orders={[] as any}
+            attendants={(staff || []) as any}
+            ledger={(allCommissionEntries ?? EMPTY_COMMISSION_ENTRIES) as any}
             canPayout={isSuperAdmin || hasFeature('carwash.commission_payouts','manage')}
             canManageRates={isSuperAdmin || hasFeature('carwash.commission_rates','manage')}
           />

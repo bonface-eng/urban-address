@@ -4,6 +4,10 @@ import { describe, it, expect, vi } from 'vitest';
 import AttendantsPage from './page';
 import { mockUseCollection } from '@/test/setup';
 
+vi.mock('@/components/carwash/commission-breakdown-panel', () => ({
+  CommissionBreakdownPanel: () => null,
+}));
+
 describe('Personnel Performance Tracking', () => {
   it('aggregates revenue and commissions for detailers', () => {
     // Mock staff
@@ -18,18 +22,26 @@ describe('Personnel Performance Tracking', () => {
       { id: 'j5', attendantId: 'John Detailer', status: 'COMPLETED', price: 800, commission: 240, timestamp: now }
     ];
 
+    const mockLedger = [
+      { id: 'e1', ticketId: 'j1', attendantId: 'att1', attendantName: 'John Detailer', status: 'POSTED', entryType: 'EARNED', commissionAmount: 300, createdAt: new Date(now).toISOString() },
+      { id: 'e2', ticketId: 'j2', attendantId: 'att1', attendantName: 'John Detailer', status: 'POSTED', entryType: 'EARNED', commissionAmount: 150, createdAt: new Date(now).toISOString() },
+      { id: 'e3', ticketId: 'j2', attendantId: 'att1', attendantName: 'John Detailer', status: 'POSTED', entryType: 'REVERSAL', commissionAmount: -50, createdAt: new Date(now).toISOString() },
+      { id: 'e4', ticketId: 'j5', attendantId: 'att1', attendantName: 'John Detailer', status: 'POSTED', entryType: 'EARNED', commissionAmount: 240, createdAt: new Date(now).toISOString() },
+    ];
+
     mockUseCollection
-      .mockReturnValueOnce({ data: mockStaff, loading: false, error: null } as any) // first call for staff
-      .mockReturnValueOnce({ data: mockJobs, loading: false, error: null } as any); // second call for jobs
+      .mockReturnValueOnce({ data: mockStaff, loading: false, error: null } as any)
+      .mockReturnValueOnce({ data: mockJobs, loading: false, error: null } as any)
+      .mockReturnValueOnce({ data: mockLedger, loading: false, error: null } as any);
 
     render(<AttendantsPage />);
     
-    // Revenue: 1500
-    expect(screen.getAllByText(/KES 1,500/i).length).toBeGreaterThan(0);
-    // Net commissions exclude the reversed KES 50.
-    expect(screen.getAllByText(/KES 400/i).length).toBeGreaterThan(0);
-    // Job count: 2
-    expect(screen.getAllByText('2').length).toBeGreaterThan(0);
+    // Revenue uses completed job snapshots.
+    expect(screen.getAllByText(/KES 2,300/i).length).toBeGreaterThan(0);
+    // Net commission is ledger-earned 300 + 150 - 50 + 240 = 640.
+    expect(screen.getAllByText(/KES 640/i).length).toBeGreaterThan(0);
+    // Three distinct completed tickets.
+    expect(screen.getAllByText('3').length).toBeGreaterThan(0);
   });
 
   it('matches jobs recorded against attendant profile id and sums commissions + tips in minor units', () => {
@@ -40,9 +52,15 @@ describe('Personnel Performance Tracking', () => {
       { id: 'j2', attendantId: 'legacy-att-2', status: 'COMPLETED', price: 0.2, commission: 0.2, tip: 0.1, commissionVerified: true, timestamp: now },
     ];
 
+    const mockLedger = [
+      { id: 'e1', ticketId: 'j1', attendantId: 'uuid-att-2', status: 'POSTED', entryType: 'EARNED', commissionAmount: 0.1, createdAt: new Date(now).toISOString() },
+      { id: 'e2', ticketId: 'j2', attendantId: 'legacy-att-2', status: 'POSTED', entryType: 'EARNED', commissionAmount: 0.2, createdAt: new Date(now).toISOString() },
+    ];
+
     mockUseCollection
       .mockReturnValueOnce({ data: mockStaff, loading: false, error: null } as ReturnType<typeof mockUseCollection>)
-      .mockReturnValueOnce({ data: mockJobs, loading: false, error: null } as ReturnType<typeof mockUseCollection>);
+      .mockReturnValueOnce({ data: mockJobs, loading: false, error: null } as ReturnType<typeof mockUseCollection>)
+      .mockReturnValueOnce({ data: mockLedger, loading: false, error: null } as ReturnType<typeof mockUseCollection>);
 
     render(<AttendantsPage />);
     expect(screen.getAllByText(/KES 0\.6/i).length).toBeGreaterThan(0);

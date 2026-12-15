@@ -152,14 +152,30 @@ export function buildCommissionBreakdown(input: {
     seenJobs.add(k);
     dedupedJobs.push(j);
   }
-  const jobsInPeriod = dedupedJobs.filter(j => inPeriod(toMs(j.timestamp)) && String(j.status || '').toUpperCase() === 'COMPLETED' && j.commissionVerified === true);
+  const completedJobsInPeriod = dedupedJobs.filter(j =>
+    inPeriod(toMs(j.timestamp)) && String(j.status || '').toUpperCase() === 'COMPLETED'
+  );
+  // The commissionVerified flag is only for the legacy snapshot reconciliation
+  // comparison. It must not hide completed work or sales from performance totals.
+  const jobsInPeriod = completedJobsInPeriod.filter(j => j.commissionVerified === true);
 
   const jobPriceByOrderService = new Map<string, number>();
-  for (const j of jobsInPeriod) jobPriceByOrderService.set(jobKey(j), num(j.price));
+  for (const j of completedJobsInPeriod) jobPriceByOrderService.set(jobKey(j), num(j.price));
+
+  const canonicalIdByAlias = new Map<string, string>();
+  for (const account of input.attendants || []) {
+    const canonicalId = String(account.id || account.uid || '').trim();
+    if (!canonicalId) continue;
+    canonicalIdByAlias.set(canonicalId, canonicalId);
+    if (account.id) canonicalIdByAlias.set(String(account.id), canonicalId);
+    if (account.uid) canonicalIdByAlias.set(String(account.uid), canonicalId);
+  }
+  const resolveAttendantId = (id: string) => canonicalIdByAlias.get(id) || id;
 
   const payoutsByAttendant = new Map<string, number>();
   for (const p of input.payouts || []) {
-    payoutsByAttendant.set(p.attendantId, sumMoney([payoutsByAttendant.get(p.attendantId) || 0, num(p.amount)]));
+    const id = resolveAttendantId(p.attendantId);
+    payoutsByAttendant.set(id, sumMoney([payoutsByAttendant.get(id) || 0, num(p.amount)]));
   }
 
   const byAttendant = new Map<string, AttendantCommissionSummary & { tickets: Set<string>; aliases: Set<string> }>();
@@ -174,7 +190,7 @@ export function buildCommissionBreakdown(input: {
   // Seed every active attendant account so staff with no ledger entries still
   // appear with zero earned/paid/unpaid totals.
   for (const account of input.attendants || []) {
-    const id = String(account.uid || account.id || '').trim();
+    const id = String(account.id || account.uid || '').trim();
     const att = ensure(id, String(account.displayName || id));
     if (!att) continue;
     if (account.id) att.aliases.add(String(account.id));
@@ -184,8 +200,10 @@ export function buildCommissionBreakdown(input: {
   }
 
   for (const e of posted) {
-    const att = ensure(e.attendantId, e.attendantName || '');
+    const canonicalId = resolveAttendantId(e.attendantId);
+    const att = ensure(canonicalId, e.attendantName || '');
     if (!att) continue;
+    att.aliases.add(e.attendantId);
     if (!att.attendantName && e.attendantName) att.attendantName = e.attendantName;
     att.tickets.add(e.ticketId);
     att.earned = sumMoney([att.earned, num(e.commissionAmount)]);
@@ -204,8 +222,10 @@ export function buildCommissionBreakdown(input: {
   }
   for (const e of ledger) {
     if (String(e.status || '').toUpperCase() !== 'PENDING_REVIEW') continue;
-    const att = ensure(e.attendantId, e.attendantName || '');
+    const canonicalId = resolveAttendantId(e.attendantId);
+    const att = ensure(canonicalId, e.attendantName || '');
     if (!att) continue;
+    att.aliases.add(e.attendantId);
     att.rows.push({
       ticketId: e.ticketId,
       date: e.createdAt ? new Date(toMs(e.createdAt)).toISOString() : '',
@@ -221,7 +241,7 @@ export function buildCommissionBreakdown(input: {
 
   const perAttendant: AttendantCommissionSummary[] = [];
   for (const att of byAttendant.values()) {
-    const sales = sumMoney(jobsInPeriod
+    const sales = sumMoney(completedJobsInPeriod
       .filter(j => att.aliases.has(String(j.attendantId || '')) || String(j.attendantName || '').toLowerCase() === att.attendantName.toLowerCase())
       .map(j => num(j.price)));
     const paid = payoutsByAttendant.get(att.attendantId) || 0;
