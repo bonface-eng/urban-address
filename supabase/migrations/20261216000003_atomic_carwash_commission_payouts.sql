@@ -85,7 +85,7 @@ BEGIN
 
   SELECT COALESCE(sum(
     CASE
-      WHEN snapshot ->> 'amount' ~ '^-?[0-9]+(\\.[0-9]+)?$'
+      WHEN jsonb_typeof(snapshot -> 'amount') = 'number'
         THEN (snapshot ->> 'amount')::numeric
       ELSE 0
     END
