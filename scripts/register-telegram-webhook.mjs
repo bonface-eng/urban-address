@@ -1,1 +1,0 @@
-/* Telegram webhook registration script removed - Telegram feature disabled */
