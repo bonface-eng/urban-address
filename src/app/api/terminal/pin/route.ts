@@ -26,17 +26,33 @@ async function authenticatedStaff(request: NextRequest) {
   const email = String(decoded.email || '').trim().toLowerCase();
   const db = getDbAdmin();
   const supaAdmin = getSupabaseAdminClient();
-  const profileSnap = await db.collection('users').doc(decoded.uid).get();
-  const profile = profileSnap.data() || {};
+
+  // Resolve profile robustly across uid/id shapes (legacy firebase uid vs Supabase UUID).
+  let profileSnap = await db.collection('users').doc(decoded.uid).get();
+  let profile = profileSnap.data() || {};
+  let profileId = String((profile as any).id || '');
+  if (!profileSnap.exists) {
+    const byId = await supaAdmin.from('profiles').select('*').or(`id.eq.${decoded.uid},uid.eq.${decoded.uid},firebase_id.eq.${decoded.uid}`).maybeSingle();
+    if (byId.data) {
+      profile = byId.data as any;
+      profileId = String((byId.data as any).id || '');
+      profileSnap = { exists: true, data: () => profile, get: (k: string) => (profile as any)?.[k] } as any;
+    }
+  } else {
+    profileId = String((profile as any).id || profileId || '');
+  }
   if (profile.disabled === true) throw new Error('ACCOUNT_DISABLED');
 
-  const approval = String(profile.approvalStatus || 'legacy').toLowerCase();
-  if (profile.status && profile.status !== 'active' || profile.disabled === true) throw new Error('ACCOUNT_DISABLED');
-  if (String(profile.accountType || '').toUpperCase() === 'STAFF' && !['approved', 'legacy'].includes(approval)) throw new Error('ACCOUNT_NOT_APPROVED');
-  const role = decoded.uid === PRIMARY_SUPER_ADMIN_ID ? 'ADMIN' : String(profile.role || '').toUpperCase();
+  const approval = String((profile as any).approvalStatus || (profile as any).approval_status || 'legacy').toLowerCase();
+  const status = String((profile as any).status || '');
+  if ((status && status !== 'active') || profile.disabled === true) throw new Error('ACCOUNT_DISABLED');
+  const accountType = String((profile as any).accountType || (profile as any).account_type || '').toUpperCase();
+  if (accountType === 'STAFF' && !['approved', 'legacy'].includes(approval)) throw new Error('ACCOUNT_NOT_APPROVED');
+  const role = (decoded.uid === PRIMARY_SUPER_ADMIN_ID || profileId === PRIMARY_SUPER_ADMIN_ID) ? 'ADMIN' : String((profile as any).role || '').toUpperCase();
   if (!STAFF_ROLES.has(role)) throw new Error('STAFF_REQUIRED');
 
-  return { uid: decoded.uid, email, role, profile, db, supaAdmin };
+  const canonicalUid = String((profile as any).uid || decoded.uid);
+  return { uid: canonicalUid, authUid: decoded.uid, profileId, email, role, profile, db, supaAdmin };
 }
 
 function safeProfile(uid: string, profile: Record<string, any>, hasPin: boolean) {
@@ -48,7 +64,8 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const action = String(body?.action || '');
-    const { uid: actorUid, role: actorRole, profile: actorProfile, db, supaAdmin } = await authenticatedStaff(request);
+    const { uid: actorUid, authUid, profileId, role: actorRole, profile: actorProfile, db, supaAdmin } = await authenticatedStaff(request);
+    const actorProfileUuid = profileId || authUid;
 
     // Profile self-service optional PIN setup/change (from /settings without needing a terminal deviceId)
     if (action === 'set-own-pin') {
@@ -57,7 +74,7 @@ export async function POST(request: NextRequest) {
         const [delRes, devRes, profRes] = await Promise.all([
           supaAdmin.from('staff_pins').delete().eq('uid', actorUid),
           supaAdmin.from('terminal_device_staff').update({ pin_salt: null, pin_hash: null, pin_updated_at: null }).eq('uid', actorUid),
-          supaAdmin.from('profiles').update({ has_pin: false, updated_at_ms: Date.now() }).eq('id', actorUid),
+          supaAdmin.from('profiles').update({ has_pin: false, updated_at_ms: Date.now() }).eq('id', actorProfileUuid),
         ]);
         if (delRes.error || devRes.error || profRes.error) {
           console.error('[TERMINAL_PIN_CLEAR]', { uid: actorUid, del: delRes.error?.message, dev: devRes.error?.message, profile: profRes.error?.message });
@@ -80,7 +97,7 @@ export async function POST(request: NextRequest) {
       }
       const [devRes, profRes] = await Promise.all([
         supaAdmin.from('terminal_device_staff').update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso }).eq('uid', actorUid),
-        supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', actorUid),
+        supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', actorProfileUuid),
       ]);
       if (devRes.error || profRes.error) {
         console.error('[TERMINAL_PIN_SET_OWN_SYNC]', { uid: actorUid, dev: devRes.error?.message, profile: profRes.error?.message });
@@ -162,6 +179,14 @@ export async function POST(request: NextRequest) {
       const pin = String(body?.pin || '').trim();
       if (!/^\d{4}$/.test(pin)) return jsonError('Choose a 4-digit numeric PIN.', 400);
 
+      const { data: targetProfileRow } = await supaAdmin
+        .from('profiles')
+        .select('id, uid, firebase_id')
+        .or(`id.eq.${targetUid},uid.eq.${targetUid},firebase_id.eq.${targetUid}`)
+        .maybeSingle();
+      const targetProfileUuid = String((targetProfileRow as any)?.id || targetUid);
+      const targetCanonicalUid = String((targetProfileRow as any)?.uid || targetUid);
+
       const { salt, hash } = createPinHash(pin);
       const nowIso = new Date().toISOString();
 
@@ -174,11 +199,11 @@ export async function POST(request: NextRequest) {
       }
 
       const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
-        { uid: targetUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
+        { uid: targetCanonicalUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
         { onConflict: 'uid' }
       );
       if (upsertErr) {
-        console.error('[TERMINAL_PIN_SET_UPSERT]', { targetUid, message: upsertErr.message });
+        console.error('[TERMINAL_PIN_SET_UPSERT]', { targetUid: targetCanonicalUid, message: upsertErr.message });
         return jsonError('Could not update the PIN. Please try again.', 500);
       }
 
@@ -186,11 +211,11 @@ export async function POST(request: NextRequest) {
         supaAdmin
           .from('terminal_device_staff')
           .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso })
-          .eq('uid', targetUid),
-        supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', targetUid),
+          .or(`uid.eq.${targetCanonicalUid},uid.eq.${targetUid}`),
+        supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', targetProfileUuid),
       ]);
       if (devRes.error || profRes.error) {
-        console.error('[TERMINAL_PIN_SET_SYNC]', { targetUid, dev: devRes.error?.message, profile: profRes.error?.message });
+        console.error('[TERMINAL_PIN_SET_SYNC]', { targetUid: targetCanonicalUid, dev: devRes.error?.message, profile: profRes.error?.message });
         return jsonError('PIN was saved, but account sync did not complete. Please try again.', 500);
       }
 
@@ -211,18 +236,50 @@ export async function POST(request: NextRequest) {
         return jsonError('This account is not authorized for staff terminal access.', 403);
       }
 
-      const [{ data: globalPin }, memberSnap] = await Promise.all([
-        supaAdmin.from('staff_pins').select('pin_salt, pin_hash').eq('uid', targetUid).maybeSingle(),
-        memberRef.get(),
-      ]);
+      // Resolve all legacy/current identifiers to tolerate uid-shape drift (firebase uid vs Supabase UUID vs profile uid).
+      const candidateUids = Array.from(new Set([
+        targetUid,
+        String(targetProfile.uid || ''),
+        String(targetProfile.id || ''),
+        String((targetProfile as any).firebase_id || ''),
+      ].filter(Boolean)));
+
+      let globalPin: { pin_salt?: string | null; pin_hash?: string | null } | null = null;
+      for (const uidCandidate of candidateUids) {
+        const { data, error } = await supaAdmin.from('staff_pins').select('pin_salt, pin_hash').eq('uid', uidCandidate).maybeSingle();
+        if (error) {
+          console.error('[TERMINAL_PIN_LOOKUP]', { targetUid, uidCandidate, message: error.message });
+          continue;
+        }
+        if (data?.pin_hash && data?.pin_salt) {
+          globalPin = data;
+          break;
+        }
+      }
+
+      // Terminal-device record may have been stored under a different uid form.
+      let memberSnap = await memberRef.get();
+      if ((!memberSnap.exists || !memberSnap.get('pinHash')) && candidateUids.length > 0) {
+        for (const uidCandidate of candidateUids) {
+          if (uidCandidate === targetUid) continue;
+          const altRef = deviceRef.collection('staff_members').doc(uidCandidate);
+          const altSnap = await altRef.get();
+          if (altSnap.exists && altSnap.get('pinHash')) {
+            memberSnap = altSnap;
+            break;
+          }
+        }
+      }
 
       const salt = String(globalPin?.pin_salt || memberSnap.get('pinSalt') || '');
       const expectedHash = String(globalPin?.pin_hash || memberSnap.get('pinHash') || '');
       if (!salt || !expectedHash) {
+        console.warn('[TERMINAL_PIN_MISSING]', { targetUid, candidateCount: candidateUids.length });
         return jsonError('No PIN is set for this account yet. Sign in with password or ask an admin to set one.', 409);
       }
 
       if (!verifyPinHash(pin, salt, expectedHash)) {
+        console.warn('[TERMINAL_PIN_INVALID]', { targetUid, hasGlobal: Boolean(globalPin?.pin_hash), hasDevice: Boolean(memberSnap.get('pinHash')) });
         return jsonError('Incorrect PIN.', 401);
       }
 
