@@ -102,17 +102,25 @@ export async function POST(request: NextRequest) {
       });
       if (state === 'success') {
         const nowIso = new Date().toISOString();
-        await Promise.all([
-          supaAdmin.from('staff_pins').upsert(
-            { uid: targetUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
-            { onConflict: 'uid' }
-          ),
+        const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
+          { uid: targetUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
+          { onConflict: 'uid' }
+        );
+        if (upsertErr) {
+          console.error('[TERMINAL_PIN_RESET_UPSERT]', { targetUid, message: upsertErr.message });
+          return jsonError('The reset code was accepted, but the new PIN could not be saved. Please request a new code and try again.', 500);
+        }
+        const [devRes, profRes] = await Promise.all([
           supaAdmin
             .from('terminal_device_staff')
             .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso, pin_reset_at: nowIso })
             .eq('uid', targetUid),
           supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', targetUid),
         ]);
+        if (devRes.error || profRes.error) {
+          console.error('[TERMINAL_PIN_RESET_SYNC]', { targetUid, dev: devRes.error?.message, profile: profRes.error?.message });
+          return jsonError('PIN was saved, but account sync did not complete. Please try signing in with the new PIN.', 500);
+        }
         return NextResponse.json({ ok: true });
       }
       if (state === 'invalid') return jsonError('The email code is incorrect. Check it and try again.', 400);

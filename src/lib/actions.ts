@@ -638,10 +638,13 @@ export async function adminCreateUser(data: {
 
     if (rawPin) {
       const { salt, hash } = createPinHash(rawPin);
-      await supaAdmin.from('staff_pins').upsert(
+      const { error: pinErr } = await supaAdmin.from('staff_pins').upsert(
         { uid, pin_salt: salt, pin_hash: hash, updated_at: new Date().toISOString() },
         { onConflict: 'uid' }
       );
+      if (pinErr) {
+        throw new Error(`PIN was not saved: ${pinErr.message}`);
+      }
     }
 
     if (upperRole !== 'CLIENT') {
@@ -837,14 +840,16 @@ export async function adminUpdateStaff(data: {
     if (rawPin) {
       const { salt, hash } = createPinHash(rawPin);
       const nowIso = new Date().toISOString();
-      await supaAdmin.from('staff_pins').upsert(
+      const { error: pinErr } = await supaAdmin.from('staff_pins').upsert(
         { uid: supaId, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
         { onConflict: 'uid' }
       );
-      await supaAdmin
+      if (pinErr) return { success: false, message: `PIN could not be saved: ${pinErr.message}` };
+      const { error: pinSyncErr } = await supaAdmin
         .from('terminal_device_staff')
         .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso })
         .eq('uid', supaId);
+      if (pinSyncErr) return { success: false, message: `PIN was saved but terminal sync failed: ${pinSyncErr.message}` };
     }
 
     try {

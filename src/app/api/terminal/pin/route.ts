@@ -54,9 +54,15 @@ export async function POST(request: NextRequest) {
     if (action === 'set-own-pin') {
       const pin = String(body?.pin || '').trim();
       if (pin === '') {
-        await supaAdmin.from('staff_pins').delete().eq('uid', actorUid);
-        await supaAdmin.from('terminal_device_staff').update({ pin_salt: null, pin_hash: null }).eq('uid', actorUid);
-        await supaAdmin.from('profiles').update({ has_pin: false, updated_at_ms: Date.now() }).eq('id', actorUid);
+        const [delRes, devRes, profRes] = await Promise.all([
+          supaAdmin.from('staff_pins').delete().eq('uid', actorUid),
+          supaAdmin.from('terminal_device_staff').update({ pin_salt: null, pin_hash: null, pin_updated_at: null }).eq('uid', actorUid),
+          supaAdmin.from('profiles').update({ has_pin: false, updated_at_ms: Date.now() }).eq('id', actorUid),
+        ]);
+        if (delRes.error || devRes.error || profRes.error) {
+          console.error('[TERMINAL_PIN_CLEAR]', { uid: actorUid, del: delRes.error?.message, dev: devRes.error?.message, profile: profRes.error?.message });
+          return jsonError('Could not clear your PIN. Please try again.', 500);
+        }
         return NextResponse.json({ success: true, hasPin: false });
       }
       if (!/^\d{4}$/.test(pin)) {
@@ -64,15 +70,22 @@ export async function POST(request: NextRequest) {
       }
       const { salt, hash } = createPinHash(pin);
       const nowIso = new Date().toISOString();
-      await supaAdmin.from('staff_pins').upsert(
+      const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
         { uid: actorUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
         { onConflict: 'uid' }
       );
-      await supaAdmin
-        .from('terminal_device_staff')
-        .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso })
-        .eq('uid', actorUid);
-      await supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', actorUid);
+      if (upsertErr) {
+        console.error('[TERMINAL_PIN_SET_OWN_UPSERT]', { uid: actorUid, message: upsertErr.message });
+        return jsonError('Could not update your PIN. Please try again.', 500);
+      }
+      const [devRes, profRes] = await Promise.all([
+        supaAdmin.from('terminal_device_staff').update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso }).eq('uid', actorUid),
+        supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', actorUid),
+      ]);
+      if (devRes.error || profRes.error) {
+        console.error('[TERMINAL_PIN_SET_OWN_SYNC]', { uid: actorUid, dev: devRes.error?.message, profile: profRes.error?.message });
+        return jsonError('PIN was saved, but account sync did not complete. Please try again.', 500);
+      }
       return NextResponse.json({ success: true, hasPin: true });
     }
 
@@ -152,21 +165,34 @@ export async function POST(request: NextRequest) {
       const { salt, hash } = createPinHash(pin);
       const nowIso = new Date().toISOString();
 
-      await supaAdmin
+      const { error: deviceErr } = await supaAdmin
         .from('terminal_devices')
         .upsert({ id: deviceId, firebase_id: deviceId, updated_at_ms: Date.now() }, { onConflict: 'id' });
+      if (deviceErr) {
+        console.error('[TERMINAL_PIN_DEVICE_UPSERT]', { deviceId, message: deviceErr.message });
+        return jsonError('Could not prepare this terminal for PIN setup. Please try again.', 500);
+      }
 
-      await Promise.all([
-        supaAdmin.from('staff_pins').upsert(
-          { uid: targetUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
-          { onConflict: 'uid' }
-        ),
+      const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
+        { uid: targetUid, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
+        { onConflict: 'uid' }
+      );
+      if (upsertErr) {
+        console.error('[TERMINAL_PIN_SET_UPSERT]', { targetUid, message: upsertErr.message });
+        return jsonError('Could not update the PIN. Please try again.', 500);
+      }
+
+      const [devRes, profRes] = await Promise.all([
         supaAdmin
           .from('terminal_device_staff')
           .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso })
           .eq('uid', targetUid),
         supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', targetUid),
       ]);
+      if (devRes.error || profRes.error) {
+        console.error('[TERMINAL_PIN_SET_SYNC]', { targetUid, dev: devRes.error?.message, profile: profRes.error?.message });
+        return jsonError('PIN was saved, but account sync did not complete. Please try again.', 500);
+      }
 
       return NextResponse.json({ success: true, hasPin: true });
     }
