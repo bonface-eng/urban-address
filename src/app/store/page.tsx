@@ -77,6 +77,8 @@ export default function StorePOS() {
 
   const [isVoidOpen, setIsVoidOpen] = useState(false);
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING', id?: string } | null>(null);
+  const holdSubmissionRef = React.useRef(false);
+  const holdRequestIdRef = React.useRef<string | null>(null);
 
   // Load state on mount
   useEffect(() => {
@@ -242,14 +244,18 @@ export default function StorePOS() {
   };
 
   const handleHoldBill = () => {
+    if (holdSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
     if (!products || cart.some(item => (item.department ?? activeDepartment) !== activeDepartment || !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before holding this bill.' });
       return;
     }
     
+    holdSubmissionRef.current = true;
     setIsProcessing(true);
     const items = commitCartItemsWithDepartment(cart, activeDepartment);
+    const holdRequestId = editingOrderId || holdRequestIdRef.current || (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `hold_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+    holdRequestIdRef.current = holdRequestId;
     const orderData = {
       type: 'STORE' as const,
       department: activeDepartment as ProductDepartment,
@@ -260,21 +266,20 @@ export default function StorePOS() {
       terminalId: activeTerminal?.id || 'UAX-NODE',
       registerSessionId: activeRegisterSession?.id || 'UAX-SESSION',
       timestamp: Date.now(),
+      holdRequestId,
       items
     };
     
     const batch = writeBatch(firestore);
-    const heldRef = editingOrderId ? 
-      doc(firestore, 'users', activeCashier.uid, 'held_bills', editingOrderId) : 
-      doc(collection(firestore, 'users', activeCashier.uid, 'held_bills'));
-    
-    const masterOrderRef = doc(firestore, 'orders', heldRef.id);
+    const heldRef = doc(firestore, 'users', activeCashier.uid, 'held_bills', holdRequestId);
+    const masterOrderRef = doc(firestore, 'orders', holdRequestId);
     
     batch.set(heldRef, orderData, { merge: true });
     batch.set(masterOrderRef, orderData, { merge: true });
 
     batch.commit()
       .then(async () => {
+        holdRequestIdRef.current = null;
         setReceiptData({ ...orderData, id: heldRef.id });
         setCheckoutStep('SUCCESS');
         toast({ title: "Bill Held" });
@@ -283,9 +288,12 @@ export default function StorePOS() {
         setIsProcessing(false);
       })
       .catch((err) => {
-        console.error('[HOLD_BILL_ERROR]', err);
+        console.error('[STORE_HOLD_ERROR]', { holdRequestId, message: err instanceof Error ? err.message : String(err) });
         setIsProcessing(false);
-        toast({ variant: "destructive", title: "Sync Failed", description: err instanceof Error ? err.message : undefined });
+        toast({ variant: "destructive", title: "Sync Failed", description: "Could not save the held bill. Your cart is still intact. Please try again." });
+      })
+      .finally(() => {
+        holdSubmissionRef.current = false;
       });
   };
 
@@ -434,6 +442,7 @@ export default function StorePOS() {
   const handleNewTransaction = () => {
     setCart([]);
     setEditingOrderId(null);
+    holdRequestIdRef.current = null;
     setReceiptData(null);
     setCheckoutStep('CART');
     setSelectedCustomer(null);

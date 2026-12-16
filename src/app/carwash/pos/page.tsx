@@ -125,6 +125,8 @@ export default function CarwashPOS() {
   const [showPlateSuggestions, setShowPlateSuggestions] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<UserProfile | null>(null);
   const [pickerService, setPickerService] = useState<CarWashService | null>(null);
+  const holdSubmissionRef = React.useRef(false);
+  const holdRequestIdRef = React.useRef<string | null>(null);
 
   const [isVoidOpen, setIsVoidOpen] = useState(false);
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING'; id?: string } | null>(null);
@@ -522,16 +524,23 @@ export default function CarwashPOS() {
     }));
 
   const handleHoldOrder = () => {
+    // Synchronous ref lock prevents double-click/rerender duplicate submissions.
+    if (holdSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
     if (jobType === 'VEHICLE' && !plateNumber.trim()) {
       toast({ variant: 'destructive', title: 'Plate Required' });
       return;
     }
 
+    holdSubmissionRef.current = true;
     setIsProcessing(true);
     setSaveError(null);
     const totalValue = calculateCartTotal(cart);
     const attendantName = attendants?.find((a) => a.uid === attendantId)?.displayName || 'Unassigned';
+    // Stable id for this logical hold: reuse existing held bill id when editing,
+    // or reuse the same request id for retries of the same unsaved attempt.
+    const holdRequestId = editingOrderId || holdRequestIdRef.current || (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `hold_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+    holdRequestIdRef.current = holdRequestId;
 
     const orderData: any = {
       type: 'CARWASH' as const,
@@ -541,6 +550,7 @@ export default function CarwashPOS() {
       cashierId: activeCashier.uid,
       cashierName: activeCashier.displayName,
       timestamp: Date.now(),
+      holdRequestId,
       items: sanitizeItemsForSave(cart),
       plateNumber: plateNumber.toUpperCase().trim(),
       vehicleMake: jobType === 'VEHICLE' ? vehicleMake : 'CARPET',
@@ -552,10 +562,8 @@ export default function CarwashPOS() {
       customerId: selectedCustomer?.uid || null,
     };
 
-    const heldRef = editingOrderId
-      ? doc(firestore, 'users', activeCashier.uid, 'held_bills', editingOrderId)
-      : doc(collection(firestore, 'users', activeCashier.uid, 'held_bills'));
-    const masterOrderRef = doc(firestore, 'orders', heldRef.id);
+    const heldRef = doc(firestore, 'users', activeCashier.uid, 'held_bills', holdRequestId);
+    const masterOrderRef = doc(firestore, 'orders', holdRequestId);
     const batch = writeBatch(firestore);
     batch.set(heldRef, orderData, { merge: true });
     batch.set(masterOrderRef, orderData, { merge: true });
@@ -576,6 +584,7 @@ export default function CarwashPOS() {
     batch
       .commit()
       .then(() => {
+        holdRequestIdRef.current = null;
         setReceiptData({ ...orderData, id: heldRef.id });
         setCheckoutStep('SUCCESS');
         toast({ title: 'Bill Held', description: 'Saved to Recall Bill without losing line items.' });
@@ -589,18 +598,36 @@ export default function CarwashPOS() {
         setEditingOrderId(null);
         setIsProcessing(false);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error('[CARWASH_HOLD_ERROR]', {
+          code: (err as { code?: string } | null)?.code || 'unknown',
+          operationType: (err as { operationType?: string } | null)?.operationType,
+          operationPath: (err as { operationPath?: string } | null)?.operationPath || masterOrderRef.path,
+          holdRequestId,
+          message: (err as { message?: string } | null)?.message?.slice(0, 240),
+        });
         setIsProcessing(false);
-        setSaveError('Could not hold this bill. Your cart has been preserved.');
+        setSaveError('Could not hold this bill. Your cart has been preserved. Please retry.');
         toast({
           variant: 'destructive',
           title: 'Hold Failed',
-          description: 'Could not save the held bill. Your cart items are still intact.',
+          description: 'Could not save the held bill. Your cart items are still intact. Please try again.',
         });
-        errorEmitter.emit(
-          'permission-error',
-          new FirestorePermissionError({ path: masterOrderRef.path, operation: 'write', requestResourceData: orderData })
-        );
+        // Only emit permission guidance for real permission denials.
+        if ((err as { code?: string } | null)?.code === 'permission-denied') {
+          const operationType = (err as { operationType?: string } | null)?.operationType;
+          errorEmitter.emit(
+            'permission-error',
+            new FirestorePermissionError({
+              path: (err as { operationPath?: string } | null)?.operationPath || masterOrderRef.path,
+              operation: operationType === 'update' || operationType === 'delete' ? operationType : 'create',
+              requestResourceData: orderData,
+            })
+          );
+        }
+      })
+      .finally(() => {
+        holdSubmissionRef.current = false;
       });
   };
 
@@ -805,6 +832,7 @@ export default function CarwashPOS() {
     setAttendantId('');
     setCarpetDimensions('');
     setEditingOrderId(null);
+    holdRequestIdRef.current = null;
     setReceiptData(null);
     setCheckoutStep('CART');
     setSelectedCustomer(null);

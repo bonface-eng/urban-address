@@ -86,6 +86,8 @@ export default function LoungePOS() {
   const [notifiedReadyOrders] = useState(new Set<string>());
   const [isVoidOpen, setIsVoidOpen] = useState(false);
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING', id?: string } | null>(null);
+  const holdSubmissionRef = React.useRef(false);
+  const holdRequestIdRef = React.useRef<string | null>(null);
 
   // Load state on mount
   useEffect(() => {
@@ -295,6 +297,7 @@ export default function LoungePOS() {
   };
 
   const handleHoldOrder = (isTicket: boolean = false) => {
+    if (holdSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
     if (cart.some(item => (item.department ?? 'LOUNGE') !== 'LOUNGE')) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before holding this bill.' });
@@ -306,10 +309,13 @@ export default function LoungePOS() {
       return;
     }
 
+    holdSubmissionRef.current = true;
     setIsProcessing(true);
     
     const draftItems = normalizeCartItemsDepartment(cart.filter(i => i.status === 'DRAFT'), 'LOUNGE');
     const updatedItems = commitCartItemsWithDepartment(cart, 'LOUNGE');
+    const holdRequestId = editingOrderId || holdRequestIdRef.current || (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `hold_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+    holdRequestIdRef.current = holdRequestId;
     const orderData: any = {
       type: 'LOUNGE' as const,
       department: 'LOUNGE' as ProductDepartment,
@@ -323,23 +329,22 @@ export default function LoungePOS() {
       customerId: selectedCustomer?.uid || null,
       customerName: selectedCustomer?.displayName || null,
       timestamp: Date.now(),
+      holdRequestId,
       items: updatedItems
     };
 
     if (isTicket && draftItems.length > 0) orderData.prepStatus = 'NEW';
 
     const batch = writeBatch(firestore);
-    const heldRef = editingOrderId ? 
-      doc(firestore, 'users', activeCashier.uid, 'held_bills', editingOrderId) : 
-      doc(collection(firestore, 'users', activeCashier.uid, 'held_bills'));
-    
-    const masterOrderRef = doc(firestore, 'orders', heldRef.id);
+    const heldRef = doc(firestore, 'users', activeCashier.uid, 'held_bills', holdRequestId);
+    const masterOrderRef = doc(firestore, 'orders', holdRequestId);
     
     batch.set(heldRef, orderData, { merge: true });
     batch.set(masterOrderRef, orderData, { merge: true });
 
     batch.commit()
       .then(async () => {
+        holdRequestIdRef.current = null;
         const finalData = { ...orderData, id: heldRef.id };
         
         if (isTicket && draftItems.length > 0) {
@@ -358,9 +363,12 @@ export default function LoungePOS() {
         setIsProcessing(false);
       })
       .catch((err) => {
-        console.error('[HOLD_ORDER_ERROR]', err);
+        console.error('[LOUNGE_HOLD_ERROR]', { holdRequestId, message: err instanceof Error ? err.message : String(err) });
         setIsProcessing(false);
-        toast({ variant: "destructive", title: "Sync Failed", description: err instanceof Error ? err.message : undefined });
+        toast({ variant: "destructive", title: "Sync Failed", description: "Could not save the held bill. Your cart is still intact. Please try again." });
+      })
+      .finally(() => {
+        holdSubmissionRef.current = false;
       });
   };
 
@@ -512,6 +520,7 @@ export default function LoungePOS() {
     setCart([]);
     setTableNumber('');
     setEditingOrderId(null);
+    holdRequestIdRef.current = null;
     setReceiptData(null);
     setCheckoutStep('CART');
     setSelectedCustomer(null);
