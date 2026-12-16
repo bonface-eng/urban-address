@@ -88,6 +88,7 @@ export default function LoungePOS() {
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING', id?: string } | null>(null);
   const holdSubmissionRef = React.useRef(false);
   const holdRequestIdRef = React.useRef<string | null>(null);
+  const checkoutSubmissionRef = React.useRef(false);
 
   // Load state on mount
   useEffect(() => {
@@ -373,11 +374,13 @@ export default function LoungePOS() {
   };
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
+    if (checkoutSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
     if (cart.some(item => (item.department ?? 'LOUNGE') !== 'LOUNGE')) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before checkout.' });
       return;
     }
+    checkoutSubmissionRef.current = true;
     setIsProcessing(true);
     const committedItems = commitCartItemsWithDepartment(cart, 'LOUNGE');
     const totalValue = calculateCartTotal(committedItems);
@@ -440,6 +443,9 @@ export default function LoungePOS() {
         console.error('[FINALIZE_SALE_ERROR]', err);
         setIsProcessing(false);
         toast({ variant: "destructive", title: "Sync Failed" });
+      })
+      .finally(() => {
+        checkoutSubmissionRef.current = false;
       });
   };
 

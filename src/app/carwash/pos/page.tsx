@@ -127,6 +127,7 @@ export default function CarwashPOS() {
   const [pickerService, setPickerService] = useState<CarWashService | null>(null);
   const holdSubmissionRef = React.useRef(false);
   const holdRequestIdRef = React.useRef<string | null>(null);
+  const checkoutSubmissionRef = React.useRef(false);
 
   const [isVoidOpen, setIsVoidOpen] = useState(false);
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING'; id?: string } | null>(null);
@@ -632,7 +633,9 @@ export default function CarwashPOS() {
   };
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
+    if (checkoutSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
+    checkoutSubmissionRef.current = true;
     setIsProcessing(true);
     setSaveError(null);
     const totalValue = calculateCartTotal(cart);
@@ -739,6 +742,9 @@ export default function CarwashPOS() {
             })
           );
         }
+      })
+      .finally(() => {
+        checkoutSubmissionRef.current = false;
       });
   };
 

@@ -79,6 +79,7 @@ export default function StorePOS() {
   const [pendingVoidAction, setPendingVoidAction] = useState<{ type: 'SINGLE' | 'CLEAR' | 'DELETE_PENDING', id?: string } | null>(null);
   const holdSubmissionRef = React.useRef(false);
   const holdRequestIdRef = React.useRef<string | null>(null);
+  const checkoutSubmissionRef = React.useRef(false);
 
   // Load state on mount
   useEffect(() => {
@@ -298,11 +299,13 @@ export default function StorePOS() {
   };
 
   const handleFinalizeSale = async (method: 'CASH' | 'MOBILE', metadata?: any) => {
+    if (checkoutSubmissionRef.current || isProcessing) return;
     if (!firestore || !activeCashier || cart.length === 0) return;
     if (!products || cart.some(item => (item.department ?? activeDepartment) !== activeDepartment || !products.some(product => product.id === item.productId && (product.department ?? 'STORE') === activeDepartment))) {
       toast({ variant: 'destructive', title: 'Cart contains items from another department', description: 'Remove those items before checkout.' });
       return;
     }
+    checkoutSubmissionRef.current = true;
     setIsProcessing(true);
     const committedItems = commitCartItemsWithDepartment(cart, activeDepartment);
     const totalValue = calculateCartTotal(committedItems);
@@ -364,6 +367,9 @@ export default function StorePOS() {
         console.error('[FINALIZE_SALE_ERROR]', err);
         setIsProcessing(false);
         toast({ variant: "destructive", title: "Sync Failed" });
+      })
+      .finally(() => {
+        checkoutSubmissionRef.current = false;
       });
   };
 
