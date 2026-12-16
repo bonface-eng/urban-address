@@ -327,9 +327,20 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
       if (!response.ok || typeof payload.customToken !== 'string') return false;
 
       const credential = await signInWithCustomToken(auth, payload.customToken);
-      const profileSnap = await getDoc(doc(firestore, 'users', credential.user.uid));
+      let profileSnap = await getDoc(doc(firestore, 'users', credential.user.uid));
+      if (!profileSnap.exists() && credential.user.id && credential.user.id !== credential.user.uid) {
+        // Legacy profiles may expose a Firebase uid while the session carries
+        // the Supabase UUID. Resolve by the real profile id before giving up.
+        const byId = await getDocs(query(collection(firestore, 'users'), where('id', '==', credential.user.id)));
+        if (!byId.empty) {
+          const match = byId.docs[0];
+          profileSnap = { exists: true, id: match.id, data: () => match.data() } as unknown as typeof profileSnap;
+        }
+      }
       if (!profileSnap.exists()) {
         await signOut(auth);
+        setActiveCashier(null);
+        setIsLocked(true);
         return false;
       }
       const profile = { ...profileSnap.data() };

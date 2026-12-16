@@ -1,4 +1,3 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import * as admin from '@/lib/db/admin';
 import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
@@ -32,26 +31,27 @@ export interface VerifiedAdminCaller {
   db: admin.firestore.Firestore;
 }
 
-function getPinPepper(): string {
-  const configured = process.env.STAFF_PIN_PEPPER?.trim();
-  if (configured && configured !== '[SENSITIVE]') return configured;
-  const fallback = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (fallback) return fallback;
-  return 'uax-terminal-pin-v2';
-}
+import {
+  createPinCredential,
+  verifyPinCredential,
+  type PinVerificationResult,
+} from './pin-credentials';
 
+/** Backward-compatible wrapper: PIN creation always uses the active pepper. */
 export function createPinHash(pin: string): { salt: string; hash: string } {
-  const salt = randomBytes(16).toString('hex');
-  const hash = scryptSync(pin, salt + getPinPepper(), 64).toString('hex');
-  return { salt, hash };
+  return createPinCredential(pin);
 }
 
+/** Backward-compatible wrapper: accepts all known pepper generations. */
 export function verifyPinHash(pin: string, salt: string, expectedHash: string): boolean {
-  if (!salt || !expectedHash) return false;
-  const expected = Buffer.from(expectedHash, 'hex');
-  const actual = scryptSync(pin, salt + getPinPepper(), 64);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  return verifyPinCredential(pin, salt, expectedHash).valid;
 }
+
+export function verifyPinHashDetailed(pin: string, salt: string, expectedHash: string): PinVerificationResult {
+  return verifyPinCredential(pin, salt, expectedHash);
+}
+
+export { getPinPepperCandidates, maskIdentifier } from './pin-credentials';
 
 /**
  * Verifies a caller's identity via Bearer access token (or SSR session cookie fallback)

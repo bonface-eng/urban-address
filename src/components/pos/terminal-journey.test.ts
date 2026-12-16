@@ -10,6 +10,7 @@ describe('shared staff terminal journey', () => {
   const terminal = read('src/hooks/use-terminal.tsx');
   const pinApi = read('src/app/api/terminal/pin/route.ts');
   const adminAuth = read('src/lib/admin-auth.ts');
+  const pinCredentials = read('src/lib/pin-credentials.ts');
   const adminSql = read('supabase/migrations/20261127000009_admin_full_access.sql');
 
   it('offers a home link on the idle welcome screen', () => {
@@ -53,10 +54,12 @@ describe('shared staff terminal journey', () => {
   it('uses a server-verified PIN to switch the active Supabase identity', () => {
     expect(terminal).toContain("action: 'verify-pin'");
     expect(terminal).toContain('signInWithCustomToken(auth, payload.customToken)');
-    expect(adminAuth).toContain('scryptSync');
-    expect(adminAuth).toContain('timingSafeEqual');
-    expect(pinApi).toContain('verifyPinHash');
-    expect(pinApi).toContain('createCustomToken(targetUid');
+    expect(pinCredentials).toContain('scryptSync');
+    expect(pinCredentials).toContain('timingSafeEqual');
+    expect(pinCredentials).toContain('STAFF_PIN_LEGACY_PEPPERS');
+    expect(adminAuth).toContain('verifyPinHashDetailed');
+    expect(pinApi).toContain('verifyPinHashDetailed');
+    expect(pinApi).toContain('createCustomToken(target.supabaseId');
   });
 
   it('renders PIN failures inside the PIN form rather than using a toast', () => {
@@ -82,7 +85,9 @@ describe('shared staff terminal journey', () => {
     const reset = read('src/app/api/terminal/pin-reset/route.ts');
     expect(lock).toContain('Forgot your PIN? Reset by email');
     expect(lock).toContain("fetch('/api/terminal/pin-reset'");
-    expect(reset).toContain("hashOtp(targetUid, 'terminal-pin-reset', code)");
+    expect(reset).toContain("hashOtp(identity.supabaseId, 'terminal-pin-reset', code)");
+    expect(reset).toContain('{ uid: identity.supabaseId, pin_salt: salt, pin_hash: hash');
+    expect(reset).toContain(".eq('id', identity.supabaseId)");
     expect(reset).toContain('sendTransactionalEmail');
     expect(reset).toContain('expiresAt: now + 10 * 60_000');
     expect(reset).toContain('attempts: 0');
