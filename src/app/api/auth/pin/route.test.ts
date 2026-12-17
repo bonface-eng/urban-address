@@ -94,6 +94,7 @@ describe('POST /api/auth/pin', () => {
       data: { properties: { hashed_token: 'one-time-hash' }, user: { id: STAFF_ID } },
       error: null,
     });
+    mocks.signOut.mockResolvedValue({ error: null });
     mocks.verifyOtp.mockResolvedValue({
       data: { user: { id: STAFF_ID }, session: { access_token: 'session-access', refresh_token: 'session-refresh' } },
       error: null,
@@ -124,6 +125,28 @@ describe('POST /api/auth/pin', () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ error: 'Staff ID or PIN is incorrect.' });
     expect(mocks.generateLink).not.toHaveBeenCalled();
+    expect(mocks.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('does not issue a session if Supabase returns a different user identity', async () => {
+    mocks.verifyOtp.mockResolvedValue({
+      data: { user: { id: '22222222-2222-4222-8222-222222222222' }, session: { access_token: 'wrong', refresh_token: 'wrong' } },
+      error: null,
+    });
+    const response = await POST(makeRequest());
+
+    expect(response.status).toBe(503);
+    expect(mocks.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('does not issue a session when Supabase magic-link generation returns a mismatched user', async () => {
+    mocks.generateLink.mockResolvedValue({
+      data: { properties: { hashed_token: 'one-time-hash' }, user: { id: '22222222-2222-4222-8222-222222222222' } },
+      error: null,
+    });
+    const response = await POST(makeRequest());
+
+    expect(response.status).toBe(503);
     expect(mocks.verifyOtp).not.toHaveBeenCalled();
   });
 
