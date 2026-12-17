@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
     }
 
     // A successful PIN consumes the attempt budget only until this point. Clear
-    // both the per-IP and per-identity buckets after successful verification.
+    // all three per-IP and per-identity buckets after successful verification.
     await clearAttempts(supaAdmin, keys);
 
     // Generate a one-time Supabase Auth magic-link token server-side, then
