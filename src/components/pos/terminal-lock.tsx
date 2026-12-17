@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTerminal } from '@/hooks/use-terminal';
 import { useUser } from '@/lib/data';
 import { initializeApp, deleteApp, getAuth, signInWithEmailAndPassword, signOut } from '@/lib/db';
@@ -697,7 +697,7 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
                   </div>
                 )}
               </div>
-            ) : authMode === 'pin_dialpad' ? (
+            ) : (
               <div className="w-full flex flex-col md:flex-row gap-5 md:gap-10 items-center justify-center animate-in fade-in duration-700 mt-2 md:mt-0">
                 <div className="space-y-6 md:space-y-8 text-center md:text-left flex-1 max-lg">
                   <div className="inline-flex items-center gap-5 md:gap-6 bg-black/25 backdrop-blur-xl p-3 md:p-4 pr-5 md:pr-10 rounded-[2rem] md:rounded-[2.5rem] border border-white/5 shadow-2xl mx-auto md:mx-0">
