@@ -165,9 +165,9 @@ export async function storePinCredential(
       },
       { onConflict: 'uid' }
     );
-    if (upsertErr) {
-      directErr = upsertErr;
-    }
+    // The RPC error only explains why we entered the fallback. It must not
+    // remain a failure when the canonical direct upsert succeeds.
+    directErr = upsertErr ?? null;
   }
 
   if (directErr) {
