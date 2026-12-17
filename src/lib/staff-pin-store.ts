@@ -183,10 +183,21 @@ export async function storePinCredential(
   }
 
   // ---- 4) Update profiles.has_pin ---------------------------------------
-  await supaAdmin
-    .from('profiles')
-    .update({ has_pin: true, updated_at_ms: Date.now() })
-    .eq('id', identity.supabaseId);
+  try {
+    await supaAdmin
+      .from('profiles')
+      .update({ has_pin: true, updated_at_ms: Date.now() })
+      .eq('id', identity.supabaseId);
+  } catch (profilesErr: any) {
+    console.error(options.logTag, {
+      uid: options.uidLabel,
+      profiles: profilesErr.message || 'unknown profiles error',
+    });
+    // Do not return failure here — the credential records (terminal_device_staff + staff_pins)
+    // may already be written. Returning success lets the API endpoint respond positively
+    // while the profile flag lags; this is non-destructive and the flag can be retried.
+    // The important thing is the credential records are persisted.
+  }
 
   return {
     success: true,
