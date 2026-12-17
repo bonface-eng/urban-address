@@ -199,7 +199,7 @@ export default function StaffPinLoginPage() {
 
             <button
               type="submit"
-              disabled={submitting || !deviceId && typeof window === 'undefined'}
+              disabled={submitting}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-500 text-[10px] font-black uppercase tracking-[0.25em] text-white shadow-lg shadow-orange-950/30 transition hover:bg-orange-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LockKeyhole className="h-4 w-4" aria-hidden="true" />}
