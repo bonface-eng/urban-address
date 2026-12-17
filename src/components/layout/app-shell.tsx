@@ -97,33 +97,6 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timeout);
   }, [isPreviewMode, isProtectedStaffRoute, authLoading, profileLoading]);
 
-  // Keep a server-verified heartbeat for the Telegram active-account roster.
-  // The monitor reports only accounts seen within the last four minutes.
-  useEffect(() => {
-    if (!mounted || authLoading || profileLoading || isPreviewMode || !user) return;
-    let cancelled = false;
-    const heartbeat = async () => {
-      try {
-        const token = await user.getIdToken();
-        if (cancelled) return;
-        await fetch('/api/telegram/presence', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-          keepalive: true,
-        });
-      } catch {
-        // Presence telemetry is best-effort and must not interrupt the session.
-      }
-    };
-    void heartbeat();
-    const interval = window.setInterval(() => { void heartbeat(); }, 180_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [mounted, authLoading, profileLoading, isPreviewMode, user]);
-
   // Record each authenticated staff page transition on the server. The
   // server validates the staff role and applies a short duplicate-event window.
   useEffect(() => {

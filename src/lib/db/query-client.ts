@@ -347,7 +347,9 @@ export async function executeQuery<T = DocumentData>(
     }
 
     // Deterministic tie-breaker for stable pagination / complete retrieval.
-    if (!hasPkOrder) {
+    // Skip ORDER BY when pkCol is null (e.g. composite-PK tables like
+    // feature_access_defaults / feature_access_overrides that have no single ‘id’ column).
+    if (!hasPkOrder && pkCol) {
       builder = builder.order(pkCol, { ascending: false });
     }
     return builder;

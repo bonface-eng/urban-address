@@ -12,6 +12,7 @@ import {
   type StaffIdentity,
 } from '@/lib/staff-identity';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
+import { storePinCredential } from '@/lib/staff-pin-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -70,77 +71,7 @@ function safeProfile(uid: string, profile: Record<string, unknown>, hasPin: bool
   return { ...safe, uid, hasPin, pinConfigured: hasPin };
 }
 
-/**
- * Writes the canonical credential and synchronizes compatibility records.
- * Returns an error message when any required write fails so callers never
- * report success for a partially persisted PIN.
- */
-async function persistPinCredential(
-  supaAdmin: ReturnType<typeof getSupabaseAdminClient>,
-  identity: StaffIdentity,
-  credential: { salt: string; hash: string } | null,
-  options: { deviceId?: string; markReset?: boolean; logTag: string; uidLabel: string }
-): Promise<string | null> {
-  const uids = staffIdentityUids(identity);
-  const nowIso = new Date().toISOString();
 
-  if (!credential) {
-    const [delRes, devRes, profRes] = await Promise.all([
-      supaAdmin.from('staff_pins').delete().eq('uid', identity.supabaseId),
-      supaAdmin
-        .from('terminal_device_staff')
-        .update({ pin_salt: null, pin_hash: null, pin_updated_at: null, pin_reset_at: null })
-        .in('uid', uids),
-      supaAdmin.from('profiles').update({ has_pin: false, updated_at_ms: Date.now() }).eq('id', identity.supabaseId),
-    ]);
-    if (delRes.error || devRes.error || profRes.error) {
-      console.error(options.logTag, {
-        uid: options.uidLabel,
-        staffPins: delRes.error?.message || null,
-        terminal: devRes.error?.message || null,
-        profile: profRes.error?.message || null,
-      });
-      return 'Could not update the PIN. Please try again.';
-    }
-    return null;
-  }
-
-  const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
-    {
-      uid: identity.supabaseId,
-      pin_salt: credential.salt,
-      pin_hash: credential.hash,
-      updated_at: nowIso,
-    },
-    { onConflict: 'uid' }
-  );
-  if (upsertErr) {
-    console.error(options.logTag, { uid: options.uidLabel, staffPins: upsertErr.message });
-    return 'Could not update the PIN. Please try again.';
-  }
-
-  const [devRes, profRes] = await Promise.all([
-    supaAdmin
-      .from('terminal_device_staff')
-      .update({
-        pin_salt: credential.salt,
-        pin_hash: credential.hash,
-        pin_updated_at: nowIso,
-        ...(options.markReset ? { pin_reset_at: nowIso } : {}),
-      })
-      .in('uid', uids),
-    supaAdmin.from('profiles').update({ has_pin: true, updated_at_ms: Date.now() }).eq('id', identity.supabaseId),
-  ]);
-  if (devRes.error || profRes.error) {
-    console.error(options.logTag, {
-      uid: options.uidLabel,
-      terminal: devRes.error?.message || null,
-      profile: profRes.error?.message || null,
-    });
-    return 'PIN was saved, but account sync did not complete. Please try again.';
-  }
-  return null;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -153,14 +84,14 @@ export async function POST(request: NextRequest) {
     if (action === 'set-own-pin') {
       const pin = String(body?.pin || '').trim();
       if (pin && !/^\d{4}$/.test(pin)) return jsonError('Choose a 4-digit numeric PIN.', 400);
-      const error = await persistPinCredential(
+      const result = await storePinCredential(
         supaAdmin,
         actor,
         pin ? createPinHash(pin) : null,
         { logTag: '[TERMINAL_PIN_SET_OWN]', uidLabel }
       );
-      if (error) return jsonError(error, 500);
-      return NextResponse.json({ success: true, hasPin: Boolean(pin) });
+      if (!result.success) return jsonError(result.error || 'Could not update the PIN.', 500);
+      return NextResponse.json({ success: true, hasPin: Boolean(pin), rpcUsed: result.rpcUsed });
     }
 
     const deviceId = String(body?.deviceId || '');
@@ -259,12 +190,12 @@ export async function POST(request: NextRequest) {
         return jsonError('Could not prepare this terminal for PIN setup. Please try again.', 500);
       }
 
-      const error = await persistPinCredential(supaAdmin, target, createPinHash(pin), {
+      const result = await storePinCredential(supaAdmin, target, createPinHash(pin), {
         logTag: '[TERMINAL_PIN_SET]',
         uidLabel,
       });
-      if (error) return jsonError(error, 500);
-      return NextResponse.json({ success: true, hasPin: true });
+      if (!result.success) return jsonError(result.error || 'Could not update the PIN.', 500);
+      return NextResponse.json({ success: true, hasPin: true, rpcUsed: result.rpcUsed });
     }
 
     if (action === 'verify-pin') {

@@ -173,13 +173,24 @@ export function resolveTablePath(segments: string[], isCollectionGroup = false):
   const docId = clean[1];
   const mapped = TOP_LEVEL_TABLE_MAP[topCol] || { table: topCol };
 
+  // Note: for feature_access_defaults/overrides the PK is composite (role,feature_key
+  // / user_id,feature_key) with no single ‘id’ column; the query-client already
+  // skips ORDER BY when pkCol is falsy, so we deliberately leave pkColumn undefined
+  // for those tables to avoid a 400 from PostgREST.
+  // Note: for feature_access_defaults/overrides the PK is composite (role,feature_key
+  // / user_id,feature_key) with no single ‘id’ column; the query-client already
+  // skips ORDER BY when pkCol is falsy, so we deliberately leave pkColumn undefined
+  // for those tables to avoid a 400 from PostgREST.
+  const pkCol = topCol === 'feature_access_defaults' || topCol === 'feature_access_overrides'
+    ? undefined
+    : mapped.pkColumn !== undefined ? mapped.pkColumn : 'id';
   return {
     table: mapped.table,
     docId,
     parentFilters: {},
     isJsonEnvelope: mapped.isJsonEnvelope,
     hasRawData: mapped.hasRawData,
-    pkColumn: mapped.pkColumn || 'id',
+    pkColumn: pkCol,
   };
 }
 

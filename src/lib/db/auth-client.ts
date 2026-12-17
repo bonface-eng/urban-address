@@ -346,13 +346,8 @@ export async function signInWithCustomToken(
     return { user: adapted };
   }
 
-  const { data } = await client.auth.getUser();
-  if (data?.user) {
-    const adapted = adaptSupabaseUser(data.user, null, client)!;
-    currentCachedUser = adapted;
-    return { user: adapted };
-  }
-
+  // Permissive legacy fallback removed: unparseable or incomplete tokens
+  // must not silently return the current session.
   throw new Error('Invalid terminal session token.');
 }
 

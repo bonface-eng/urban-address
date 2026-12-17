@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { getDbAdmin } from '@/lib/db/admin';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createPinHash, maskIdentifier } from '@/lib/admin-auth';
+import { storePinCredential } from '@/lib/staff-pin-store';
 import { createOtp, hashOtp } from '@/lib/otp-security';
 import { resolveStaffIdentity, staffIdentityUids } from '@/lib/staff-identity';
 import { customerNotificationEmail } from '@/lib/email/templates';
@@ -126,38 +127,15 @@ export async function POST(request: NextRequest) {
       });
 
       if (state === 'success') {
-        const { salt, hash } = createPinHash(pin);
-        const nowIso = new Date().toISOString();
-        const uids = staffIdentityUids(identity, targetUid);
-
-        const { error: upsertErr } = await supaAdmin.from('staff_pins').upsert(
-          { uid: identity.supabaseId, pin_salt: salt, pin_hash: hash, updated_at: nowIso },
-          { onConflict: 'uid' }
-        );
-        if (upsertErr) {
-          console.error('[TERMINAL_PIN_RESET_UPSERT]', { uid: uidLabel, message: upsertErr.message });
-          return jsonError('The reset code was accepted, but the new PIN could not be saved. Please request a new code and try again.', 500);
-        }
-
-        const [devRes, profRes] = await Promise.all([
-          supaAdmin
-            .from('terminal_device_staff')
-            .update({ pin_salt: salt, pin_hash: hash, pin_updated_at: nowIso, pin_reset_at: nowIso })
-            .in('uid', uids),
-          supaAdmin
-            .from('profiles')
-            .update({ has_pin: true, updated_at_ms: Date.now() })
-            .eq('id', identity.supabaseId),
-        ]);
-        if (devRes.error || profRes.error) {
-          console.error('[TERMINAL_PIN_RESET_SYNC]', {
-            uid: uidLabel,
-            terminal: devRes.error?.message || null,
-            profile: profRes.error?.message || null,
-          });
-          return jsonError('PIN was saved, but account sync did not complete. Please try signing in with the new PIN.', 500);
-        }
-        return NextResponse.json({ ok: true });
+        const credential = createPinHash(pin);
+        const result = await storePinCredential(supaAdmin, identity, credential, {
+          deviceId,
+          markReset: true,
+          logTag: '[TERMINAL_PIN_RESET]',
+          uidLabel,
+        });
+        if (!result.success) return jsonError(result.error || 'Could not update the PIN.', 500);
+        return NextResponse.json({ ok: true, rpcUsed: result.rpcUsed });
       }
       if (state === 'invalid') return jsonError('The email code is incorrect. Check it and try again.', 400);
       if (state === 'expired') return jsonError('The email code has expired. Request a new one.', 410);
