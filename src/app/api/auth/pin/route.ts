@@ -28,11 +28,16 @@ function rateKey(scope: string, value: string, secret: string): string {
   return createHmac('sha256', secret).update(`staff-pin-login:${scope}:${value}`).digest('hex');
 }
 
-async function consumeAttempt(supaAdmin: ReturnType<typeof getSupabaseAdminClient>, key: string) {
+async function consumeAttempt(
+  supaAdmin: ReturnType<typeof getSupabaseAdminClient>,
+  key: string,
+  maxAttempts = MAX_ATTEMPTS,
+  windowSeconds = WINDOW_SECONDS
+) {
   const { data, error } = await supaAdmin.rpc('consume_staff_pin_login_attempt', {
     p_attempt_key: key,
-    p_max_attempts: MAX_ATTEMPTS,
-    p_window_seconds: WINDOW_SECONDS,
+    p_max_attempts: maxAttempts,
+    p_window_seconds: windowSeconds,
   });
   if (error) {
     console.error('[STAFF_PIN_LOGIN_RATE_LIMIT]', { message: error.message });
@@ -83,15 +88,17 @@ export async function POST(request: NextRequest) {
     supaAdmin = getSupabaseAdminClient();
     const ip = clientIp(request);
     const normalizedIdentifier = identifier.toLowerCase();
-    const keys = [
-      rateKey('ip', ip, rateSecret),
-      rateKey('identity-ip', `${normalizedIdentifier}| ${ip}`, rateSecret),
+    const rateChecks = [
+      { key: rateKey('ip', ip, rateSecret), maxAttempts: 20, windowSeconds: WINDOW_SECONDS },
+      { key: rateKey('identity-ip', `${normalizedIdentifier}|${ip}`, rateSecret), maxAttempts: MAX_ATTEMPTS, windowSeconds: WINDOW_SECONDS },
+      { key: rateKey('identity', normalizedIdentifier, rateSecret), maxAttempts: 10, windowSeconds: WINDOW_SECONDS },
     ];
+    const keys = rateChecks.map((check) => check.key);
 
     // Reserve an attempt before doing credential work. The database RPC serializes
-    // concurrent requests, so parallel guesses cannot bypass the five-attempt cap.
-    for (const key of keys) {
-      const attempt = await consumeAttempt(supaAdmin, key);
+    // concurrent requests and applies per-IP, per-identity/IP, and per-identity caps.
+    for (const check of rateChecks) {
+      const attempt = await consumeAttempt(supaAdmin, check.key, check.maxAttempts, check.windowSeconds);
       if (!attempt.allowed) {
         return jsonError('Too many attempts. Please try again in 10 minutes.', 429, attempt.retryAfter || WINDOW_SECONDS);
       }
@@ -112,16 +119,18 @@ export async function POST(request: NextRequest) {
       ? 'ADMIN'
       : identity.role.toUpperCase();
     if (!STAFF_ROLES.has(role) || !identity.email) {
-      return jsonError('This staff account is not available for PIN sign-in.', 403);
+      return jsonError('Staff ID or PIN is incorrect, or the account is unavailable.', 401);
     }
 
     const credentials = await getStoredPinCredentials(supaAdmin, identity, {
       ...(deviceId ? { deviceId } : {}),
       rawIdentifier: identifier,
     });
-    const matched = credentials.some((credential) =>
-      verifyPinHashDetailed(pin, credential.salt, credential.hash).valid
-    );
+    let matched = false;
+    for (const credential of credentials) {
+      const result = verifyPinHashDetailed(pin, credential.salt, credential.hash);
+      matched = result.valid || matched;
+    }
 
     if (!matched) {
       // Do not disclose whether the staff ID exists or has a configured PIN.
