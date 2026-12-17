@@ -53,10 +53,11 @@ async function clearAttempts(supaAdmin: ReturnType<typeof getSupabaseAdminClient
 }
 
 function clientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   const real = request.headers.get('x-real-ip')?.trim();
-  // If the platform does not provide a client IP, use a shared conservative bucket.
-  return (forwarded || real || 'unknown').slice(0, 80);
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',').pop()?.trim();
+  // Prefer the platform-provided real IP; when only a proxy chain exists, use
+  // its last hop so a client-supplied leading value cannot evade the IP bucket.
+  return (real || forwarded || 'unknown').slice(0, 80);
 }
 
 export async function POST(request: NextRequest) {
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
     try {
       assertStaffAccessAllowed(identity);
     } catch {
-      return jsonError('This staff account is not available for PIN sign-in.', 403);
+      return jsonError('Staff ID or PIN is incorrect, or the account is unavailable.', 401);
     }
 
     const role = identity.supabaseId === PRIMARY_SUPER_ADMIN_ID
