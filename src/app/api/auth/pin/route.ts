@@ -113,13 +113,13 @@ export async function POST(request: NextRequest) {
     try {
       assertStaffAccessAllowed(identity);
     } catch {
-      return jsonError('Staff ID or PIN is incorrect, or the account is unavailable.', 401);
+      return jsonError('Staff ID or PIN is incorrect.', 401);
     }
 
     const role = identity.supabaseId === PRIMARY_SUPER_ADMIN_ID
       ? 'ADMIN'
       : identity.role.toUpperCase();
-    if (!STAFF_ROLES.has(role) || !identity.email) {
+    if (!STAFF_ROLES.has(role) || !identity.email || identity.accountType === 'CLIENT') {
       return jsonError('Staff ID or PIN is incorrect, or the account is unavailable.', 401);
     }
 
