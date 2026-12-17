@@ -52,6 +52,11 @@ describe('LoginPage auth flow', () => {
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
   });
 
+  it('navigates to the dedicated independent staff PIN login page', () => {
+    render(<LoginPage />);
+    expect(screen.getByRole('link', { name: /sign in quickly with pin/i })).toHaveAttribute('href', '/staff/login');
+  });
+
   it.each([
     ['CLIENT', 'client@urban.co.ke', '/'],
     ['CASHIER', 'cashier@urban.co.ke', '/dashboard'],
