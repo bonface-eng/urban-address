@@ -479,10 +479,23 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
   const shouldShowOverlay = Boolean(
     isRemotelyDisabled ||
       isLocked ||
-      isSigningInWithPassword ||
-      showStaffSelector ||
       !authUser
   );
+  // Determine the primary authentication mode shown when overlay is active
+  const authMode = useMemo(() => {
+    // If explicitly signing in with password, show password form
+    if (isSigningInWithPassword) return 'password';
+    // If staff selector is active, show staff selection
+    if (showStaffSelector) return 'staff_selector';
+    // If a cashier is selected and PIN is configured, show PIN dialpad
+    if (selectedCashier && (selectedCashier as UserProfile & { pinConfigured?: boolean }).pinConfigured) return 'pin_dialpad';
+    // If cashier selected but no PIN configured, show staff selector with PIN setup option
+    if (selectedCashier) return 'staff_selector';
+    // No cashier selected — show PIN dialpad for new identification
+    if (!authUser) return 'pin_dialpad';
+    // Default fallback: PIN dialpad
+    return 'pin_dialpad';
+  }, [isSigningInWithPassword, showStaffSelector, selectedCashier, authUser]);
 
   if (shouldShowOverlay && loading) {
     return (
@@ -512,8 +525,7 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
           (selectedCashier.uid === activeCashier?.uid && serverPinConfigured))
     );
     const showSelector =
-      (showStaffSelector && !isSigningInWithPassword) ||
-      ((!selectedCashier || !selectedHasPin) && !isSigningInWithPassword);
+      authMode === 'staff_selector';
 
     return (
       <div className="fixed inset-0 z-[2000] bg-black flex items-center justify-center p-0 overflow-hidden font-sans">
@@ -563,7 +575,7 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
               </div>
             </div>
 
-            {isSigningInWithPassword ? (
+            {authMode === 'password' ? (
               <div className="w-full max-w-sm max-h-[calc(100dvh-7rem)] overflow-y-auto bg-black/45 backdrop-blur-xl p-4 sm:p-6 space-y-4 sm:space-y-5 animate-in slide-in-from-bottom-4 rounded-2xl border border-white/10 shadow-2xl">
                 <div className="text-center space-y-1">
                   <p className="text-[10px] font-black uppercase tracking-widest text-primary">Staff Login</p>
@@ -623,7 +635,7 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
                   </button>
                 </form>
               </div>
-            ) : showSelector ? (
+            ) : authMode === 'staff_selector' ? (
               <div className="w-full max-w-2xl space-y-5 sm:space-y-8 md:space-y-10 animate-in fade-in duration-700">
                 <div className="text-center space-y-3">
                   <p className="text-[10px] font-black uppercase text-primary tracking-[0.5em] animate-pulse">Switch Account</p>
@@ -685,7 +697,7 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
                   </div>
                 )}
               </div>
-            ) : (
+            ) : authMode === 'pin_dialpad' ? (
               <div className="w-full flex flex-col md:flex-row gap-5 md:gap-10 items-center justify-center animate-in fade-in duration-700 mt-2 md:mt-0">
                 <div className="space-y-6 md:space-y-8 text-center md:text-left flex-1 max-lg">
                   <div className="inline-flex items-center gap-5 md:gap-6 bg-black/25 backdrop-blur-xl p-3 md:p-4 pr-5 md:pr-10 rounded-[2rem] md:rounded-[2.5rem] border border-white/5 shadow-2xl mx-auto md:mx-0">
