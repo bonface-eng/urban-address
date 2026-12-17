@@ -168,7 +168,7 @@ describe('POST /api/auth/pin', () => {
     const response = await POST(makeRequest());
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: 'Staff ID or PIN is incorrect, or the account is unavailable.' });
+    expect(await response.json()).toMatchObject({ error: 'Staff ID or PIN is incorrect.' });
     expect(mocks.generateLink).not.toHaveBeenCalled();
   });
 
