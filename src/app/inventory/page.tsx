@@ -351,33 +351,19 @@ export default function InventoryCatalogue() {
       });
       return;
     }
+    const newStock = Math.max(0, (item.stockLevel || 0) + delta);
     try {
-      const idToken = await getAuth().currentUser?.getIdToken();
-      if (!idToken) throw new Error('Your administrator session has expired. Sign in again.');
-
-      const response = await fetch('/api/admin/inventory/stock', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ productId: item.id, delta }),
+      await updateDoc(doc(firestore, 'inventory', item.id!), { stockLevel: newStock, updatedAt: Date.now() });
+      await addDoc(collection(firestore, 'audit_logs'), {
+        action: 'STOCK_ADJUSTMENT',
+        userId: profile.uid,
+        details: `Adjusted stock for ${item.name} (${delta > 0 ? '+' : ''}${delta}): ${item.stockLevel} -> ${newStock}`,
+        timestamp: Date.now(),
+        severity: 'INFO'
       });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || result?.success !== true) {
-        throw new Error(result?.error || 'The stock adjustment was not completed.');
-      }
-
-      toast({
-        title: "Stock Updated",
-        description: `${item.name}: ${result.newStock} units`,
-      });
+      toast({ title: "Stock Updated", description: `${item.name}: ${newStock} units` });
     } catch (err) {
-      toast({
-        variant: "destructive",
-        title: "Stock update failed",
-        description: err instanceof Error ? err.message : 'Please refresh inventory and try again.',
-      });
+      toast({ variant: "destructive", title: "Stock update failed" });
     }
   };
 
