@@ -28,9 +28,10 @@ const PROTECTED_PREFIXES = [
   '/client/success',
 ];
 
-const AUTH_ROUTES = ['/login', '/signup'];
+const AUTH_ROUTES = ['/login', '/signup', '/staff/login'];
 
 function isProtected(pathname: string): boolean {
+  if (pathname === '/staff/login') return false;
   return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'));
 }
 

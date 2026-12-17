@@ -16,13 +16,11 @@ import {
   GoogleAuthProvider,
   setDoc,
   signInWithPopup,
-  signInWithCustomToken,
 } from '@/lib/db';
 import { useProfile } from '@/hooks/use-profile';
 import { toast } from '@/hooks/use-toast';
 import { UserProfile } from '@/lib/types';
 import { getRoleHomeRoute } from '@/lib/role-routing';
-import { resolveStaffIdentity } from '@/lib/staff-identity';
 import placeholderImages from '@/app/lib/placeholder-images.json';
 import { cn } from '@/lib/utils';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
@@ -48,13 +46,6 @@ export default function LoginPage() {
     : searchParams.get('error') === 'suspended'
       ? 'This account has been suspended. Please contact an administrator.'
       : '';
-  const [pinSignIn, setPinSignIn] = useState(false);
-  const [pin, setPin] = useState('');
-  const [pinFormError, setPinFormError] = useState('');
-  const [pinStaffId, setPinStaffId] = useState<string | null>(null);
-  const [pinStaffLoading, setPinStaffLoading] = useState(false);
-  const [pinStaffIdentifier, setPinStaffIdentifier] = useState('');
-  const [pinStaffDisplayName, setPinStaffDisplayName] = useState('');
 
   const getPostLoginDestination = (prof?: Partial<UserProfile> | null, fallbackEmail?: string | null) => {
     const normalizedEmail = String(prof?.email || fallbackEmail || '').trim().toLowerCase();
@@ -246,59 +237,6 @@ export default function LoginPage() {
     }
   };
 
-  // Resolve staff identity for PIN entry
-  const resolvePinStaffIdentity = async (identifier: string) => {
-    setPinStaffLoading(true);
-    setPinFormError('');
-    try {
-      const identity = await resolveStaffIdentity(firestore as never, identifier);
-      setPinStaffId(identity?.supabaseId ?? '');
-      setPinStaffDisplayName(identity?.displayName || 'Urban Staff');
-      return identity;
-    } catch (error: any) {
-      console.error('Failed to resolve staff identity:', error);
-      setPinFormError(error instanceof Error ? error.message : 'Failed to resolve staff identity');
-      return null;
-    } finally {
-      setPinStaffLoading(false);
-    }
-  };
-
-  // Submit PIN sign-in
-  const handlePinSignIn = async () => {
-    if (!pinStaffId || !pin) return;
-    setPinFormError('');
-    setPinStaffLoading(true);
-    try {
-      const response = await fetch('/api/terminal/pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'verify-pin' as const,
-          uid: pinStaffId,
-          pin,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setPinFormError(data.error || 'PIN verification failed');
-        return;
-      }
-      if (data.customToken) {
-        // Establish Supabase session via custom token
-        await signInWithCustomToken(auth, data.customToken);
-        router.replace('/');
-      } else {
-        setPinFormError(data.error || 'Authentication failed');
-      }
-    } catch (error: any) {
-      console.error('PIN sign-in error:', error);
-      setPinFormError('Network error during PIN verification');
-    } finally {
-      setPinStaffLoading(false);
-    }
-  };
-
   if (user && profileLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
@@ -360,115 +298,13 @@ export default function LoginPage() {
               <div className="h-px bg-zinc-200 flex-1" />
             </div>
 
-            {/* PIN Sign In Button */}
-            <Button
-              variant="outline"
-              type="button"
-              onClick={() => setPinSignIn(true)}
-              disabled={isSubmitting || pinStaffLoading}
-              className="w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest gap-3 border-zinc-200 shadow-sm hover:bg-zinc-50 transition-all focus-visible:ring-2 focus-visible:ring-primary"
-              aria-label="Sign in with PIN"
+            <Link
+              href="/staff/login"
+              className="w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest gap-3 border border-zinc-200 shadow-sm hover:bg-zinc-50 transition-all focus-visible:ring-2 focus-visible:ring-primary inline-flex items-center justify-center"
+              aria-label="Sign in quickly with PIN"
             >
               <Lock className="h-4 w-4" aria-hidden="true" /> Sign in quickly with PIN
-            </Button>
-
-            {pinSignIn && !pinStaffLoading && (
-              <div className="mt-6 space-y-4 max-w-sm">
-                <h3 className="text-xs font-black uppercase tracking-[0.35em] text-zinc-900">Staff Identification</h3>
-
-                {pinStaffLoading ? (
-                  <div className="flex items-center justify-center py-4">
-                    <RefreshCcw className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    <span className="ml-2 text-[10px] font-black text-zinc-500">Resolving staff identity…</span>
-                  </div>
-                ) : pinStaffId == null ? (
-                  <div>
-                    <Input
-                      id="pin-staff-identifier"
-                      type="text"
-                      autoComplete="off"
-                      value={pinStaffIdentifier || ''}
-                      onChange={(e) => setPinStaffIdentifier(e.target.value)}
-                      placeholder="Email, UID, or staff ID"
-                      aria-label="Staff identifier"
-                      className={cn(
-                        'h-14 bg-zinc-50 border rounded-2xl pl-10 text-sm font-bold text-zinc-900 placeholder:text-zinc-500 focus-visible:ring-2 focus-visible:ring-primary',
-                        'border-zinc-200'
-                      )}
-                      required
-                    />
-                    {pinFormError && (
-                      <p className="mt-1 px-1 text-xs font-semibold text-red-600">
-                        {pinFormError}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div>
-                    <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-2">
-                      Selected staff: {pinStaffDisplayName}
-                    </p>
-                    <Input
-                      id="pin-entry"
-                      type="password"
-                      autoComplete="new-password"
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value)}
-                      placeholder="Enter your 4-digit PIN"
-                      aria-label="PIN entry"
-                      className={cn(
-                        'h-14 bg-zinc-50 border rounded-2xl pl-10 text-sm font-bold text-zinc-900 placeholder:text-zinc-500 focus-visible:ring-2 focus-visible:ring-primary',
-                        'border-zinc-200'
-                      )}
-                      required
-                    />
-                    {pinFormError && (
-                      <p className="mt-1 px-1 text-xs font-semibold text-red-600">
-                        {pinFormError}
-                      </p>
-                    )}
-                    <div className="flex justify-end">
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        onClick={() => {
-                          setPinStaffId(null);
-                          setPinStaffIdentifier('');
-                          setPin('');
-                        }}
-                        disabled={pinStaffLoading}
-                        className="text-[9px] font-black uppercase text-zinc-400 tracking-widest hover:text-zinc-500"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={handlePinSignIn}
-                        disabled={pinStaffLoading || isSubmitting}
-                        className="w-full h-10 bg-zinc-900 text-white font-black rounded-2xl uppercase tracking-[0.25em] text-[11px] shadow-xl hover:bg-zinc-800 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        {pinStaffLoading
-                          ? '<span className="inline-flex items-center gap-2"><RefreshCcw className="w-4 h-4 animate-spin" aria-hidden="true" /> Signing In…</span>'
-                          : 'Sign In with PIN'}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {pinFormError && (
-              <div
-                role="alert"
-                aria-live="polite"
-                className={cn(
-                  'min-h-[2.75rem] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center transition-opacity',
-                  'border border-red-200 bg-red-50 text-red-700 opacity-100'
-                )}
-              >
-                {pinFormError}
-              </div>
-            )}
+            </Link>
 
             <form className="space-y-4" onSubmit={handleManualLogin} noValidate>
               {/* Reserved status/error region to prevent layout jumps */}

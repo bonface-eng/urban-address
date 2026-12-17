@@ -22,7 +22,7 @@ import { useFeatureAccess } from '@/hooks/use-feature-access';
 import { featureForPath } from '@/lib/feature-access';
 import Snowfall from 'react-snowfall';
 
-const AUTH_ROUTES = ['/login', '/signup', '/forgot-password'];
+const AUTH_ROUTES = ['/login', '/signup', '/forgot-password', '/staff/login'];
 
 function AppShellContent({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useUser();

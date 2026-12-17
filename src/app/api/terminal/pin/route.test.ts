@@ -224,6 +224,13 @@ describe('POST /api/terminal/pin', () => {
     expect(response.status).toBe(409);
   });
 
+  it('saves a PIN through the direct Supabase fallback when the RPC is unavailable', async () => {
+    const response = await POST(makeRequest('set-own-pin', { pin: '5678' }));
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload).toMatchObject({ success: true, hasPin: true, rpcUsed: false });
+  });
+
   it('does not report success when a PIN write fails', async () => {
     state.writeError = 'permission denied';
     const response = await POST(makeRequest('set-own-pin', { pin: '5678' }));
