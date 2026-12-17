@@ -123,10 +123,25 @@ export async function POST(request: NextRequest) {
       return jsonError('Staff ID or PIN is incorrect, or the account is unavailable.', 401);
     }
 
-    const credentials = await getStoredPinCredentials(supaAdmin, identity, {
+    let legacyDb: ReturnType<typeof getDbAdmin> | null = null;
+    let credentials = await getStoredPinCredentials(supaAdmin, identity, {
       ...(deviceId ? { deviceId } : {}),
       rawIdentifier: lookupIdentifier,
     });
+    // Read the Firestore-era per-terminal credential only as a last-resort
+    // compatibility source; canonical Supabase credentials always take priority.
+    if (credentials.length === 0 && deviceId) {
+      try {
+        legacyDb = getDbAdmin();
+        credentials = await getStoredPinCredentials(supaAdmin, identity, {
+          deviceId,
+          db: legacyDb,
+          rawIdentifier: lookupIdentifier,
+        });
+      } catch {
+        // A legacy database outage must not expose account or credential details.
+      }
+    }
     let matched = false;
     for (const credential of credentials) {
       const result = verifyPinHashDetailed(pin, credential.salt, credential.hash);
@@ -190,7 +205,8 @@ export async function POST(request: NextRequest) {
     // Audit is best-effort: a logging outage must not invalidate a correctly
     // established Supabase session.
     try {
-      await getDbAdmin().collection('audit_logs').add({
+      const auditDb = legacyDb || getDbAdmin();
+      await auditDb.collection('audit_logs').add({
         action: 'STAFF_PIN_LOGIN',
         userId: identity.supabaseId,
         details: 'Staff signed in using their four-digit PIN.',
