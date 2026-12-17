@@ -88,6 +88,7 @@ export async function POST(request: NextRequest) {
     supaAdmin = getSupabaseAdminClient();
     const ip = clientIp(request);
     const normalizedIdentifier = identifier.toLowerCase();
+    const lookupIdentifier = identifier.includes('@') ? normalizedIdentifier : identifier;
     const rateChecks = [
       { key: rateKey('ip', ip, rateSecret), maxAttempts: 20, windowSeconds: WINDOW_SECONDS },
       { key: rateKey('identity-ip', `${normalizedIdentifier}|${ip}`, rateSecret), maxAttempts: MAX_ATTEMPTS, windowSeconds: WINDOW_SECONDS },
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const identity = await resolveStaffIdentity(supaAdmin, identifier);
+    const identity = await resolveStaffIdentity(supaAdmin, lookupIdentifier);
     if (!identity) {
       return jsonError('Staff ID or PIN is incorrect.', 401);
     }
@@ -124,7 +125,7 @@ export async function POST(request: NextRequest) {
 
     const credentials = await getStoredPinCredentials(supaAdmin, identity, {
       ...(deviceId ? { deviceId } : {}),
-      rawIdentifier: identifier,
+      rawIdentifier: lookupIdentifier,
     });
     let matched = false;
     for (const credential of credentials) {
