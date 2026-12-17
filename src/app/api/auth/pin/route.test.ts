@@ -111,7 +111,7 @@ describe('POST /api/auth/pin', () => {
     const payload = await response.json();
 
     expect(response.status).toBe(200);
-    expect(payload).toMatchObject({ success: true, redirectTo: '/lounge' });
+    expect(payload).toMatchObject({ success: true, redirectTo: '/dashboard' });
     expect(mocks.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'cashier@example.com' });
     expect(mocks.verifyOtp).toHaveBeenCalledWith({ token_hash: 'one-time-hash', type: 'magiclink' });
     expect(mocks.auditAdd).toHaveBeenCalledOnce();
