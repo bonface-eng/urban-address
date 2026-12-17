@@ -1,5 +1,17 @@
 # Urban Auto Express — Staff PIN Supabase Migration Production Checklist
 
+## Independent logged-out PIN sign-in
+
+| # | Check | Expected result |
+|---|-------|-----------------|
+| 1 | **Public route** | `/staff/login` is reachable while logged out; `/login` quick-PIN link navigates there. |
+| 2 | **Supabase session** | Correct approved staff PIN creates a standard Supabase Auth session through `generateLink` + `verifyOtp`; no Firebase custom token is used for this flow. |
+| 3 | **Role destination** | Successful login lands on the workspace resolved from the canonical profile role and assigned units. |
+| 4 | **Account restrictions** | Disabled, pending, rejected, and non-staff identities cannot obtain a session. |
+| 5 | **Durable throttling** | Apply `20261218000001_staff_pin_login_rate_limit.sql`; verify per-IP, per-identity/IP, and per-identity caps return `429` and `Retry-After`. |
+| 6 | **Fail-closed behavior** | Missing limiter RPC or session exchange errors return a safe failure; no session is issued. |
+| 7 | **Existing flows** | Email/password, Google sign-in, and authenticated POS account switching continue to work. |
+
 ## Pre-deployment verification
 
 | # | Check | Method | Pass |
