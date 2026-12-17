@@ -14,8 +14,8 @@ export interface ResolvedTablePath {
   isJsonEnvelope?: boolean;
   /** True if the table also has a `raw_data` JSONB column for extra unmapped properties */
   hasRawData?: boolean;
-  /** Primary key column name (defaults to 'id', 'email' for admins) */
-  pkColumn: string;
+  /** Primary key column name (defaults to 'id', 'email' for admins); may be undefined for tables with composite PKs */
+  pkColumn: string | undefined;
 }
 
 const TOP_LEVEL_TABLE_MAP: Record<string, { table: string; pkColumn?: string; isJsonEnvelope?: boolean; hasRawData?: boolean }> = {
@@ -338,9 +338,10 @@ export function rowToDocument<T = Record<string, any>>(
 
   if (resolved.isJsonEnvelope) {
     const payload = typeof row.data === 'object' && row.data !== null ? row.data : {};
+    const pk = resolved.pkColumn ?? 'id';
     return {
       ...payload,
-      id: row[resolved.pkColumn] ?? row.id,
+      id: row[pk] ?? row.id,
       ...(row.updated_at_ms ? { updatedAt: Number(row.updated_at_ms) } : {}),
       ...(row.updated_by ? { updatedBy: row.updated_by } : {}),
     } as T;
@@ -398,7 +399,8 @@ export function rowToDocument<T = Record<string, any>>(
   } else if (resolved.table === 'user_ai_chats' && out.content && typeof out.content === 'object' && 'value' in out.content && Object.keys(out.content).length === 1) {
     out.content = out.content.value;
   } else {
-    out.id = row[resolved.pkColumn] ?? row.id;
+    const pk = resolved.pkColumn ?? 'id';
+    out.id = row[pk] ?? row.id;
   }
 
   return out as T;
@@ -493,7 +495,8 @@ export function documentToRow(
       updated_at_ms: typeof updatedAt === 'number' ? updatedAt : Date.now(),
     };
     if (docId) {
-      row[resolved.pkColumn] = docId;
+      const pk = resolved.pkColumn ?? 'id';
+      row[pk] = docId;
       row.firebase_id = docId;
     }
     if (resolved.table === 'settings' && updatedBy !== undefined) {
@@ -518,11 +521,12 @@ export function documentToRow(
   const rawExtra: Record<string, any> = {};
   const allowedCols = KNOWN_TABLE_COLUMNS[resolved.table];
 
-  if (docId) {
-    row[resolved.pkColumn] = resolved.pkColumn === 'email' ? String(docId).toLowerCase() : docId;
-    // A vehicle's primary key is the normalized plate. Do not overwrite a
-    // legacy firebase_id when the vehicle is refreshed during a POS checkout.
-    if (resolved.table !== 'vehicles') row.firebase_id = docId;
+    if (docId) {
+      const pk = resolved.pkColumn ?? 'email';
+      row[pk] = resolved.pkColumn === 'email' ? String(docId).toLowerCase() : docId;
+      // A vehicle's primary key is the normalized plate. Do not overwrite a
+      // legacy firebase_id when the vehicle is refreshed during a POS checkout.
+      if (resolved.table !== 'vehicles') row.firebase_id = docId;
     if (resolved.table === 'profiles' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(docId)) {
       row.id = docId;
     }

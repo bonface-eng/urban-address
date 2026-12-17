@@ -399,7 +399,8 @@ export async function executeQuery<T = DocumentData>(
 
   const docs = allRows.map(row => {
     const converted = rowToDocument<T>(resolved, row)!;
-    const docId = String((converted as any).id || row[resolved.pkColumn] || row.id);
+    const pk = resolved.pkColumn ?? 'id';
+    const docId = String((converted as any).id || row[pk] || row.id);
     const dRef = doc({ client, segments: q.segments }, docId) as DocumentReference<T>;
     return new QueryDocumentSnapshot<T>(dRef, converted);
   });
@@ -418,9 +419,10 @@ export async function getDoc<T = DocumentData>(
 ): Promise<DocumentSnapshot<T>> {
   const client = getClient(docRef);
   const resolved = resolveTablePath(docRef.segments);
-  const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
+  const effectivePk = resolved.pkColumn ?? 'id';
+  const lookupId = effectivePk === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
 
-  let builder: any = client.from(resolved.table).select('*').eq(resolved.pkColumn, lookupId);
+  let builder: any = client.from(resolved.table).select('*').eq(effectivePk, lookupId);
   for (const [col, val] of Object.entries(resolved.parentFilters)) {
     builder = builder.eq(col, val);
   }
@@ -459,7 +461,7 @@ export async function setDoc<T = DocumentData>(
   const row = documentToRow(resolved, finalPayload, resolved.docId || docRef.id);
   const { error } = await client
     .from(resolved.table)
-    .upsert(row, { onConflict: resolved.pkColumn });
+    .upsert(row, { onConflict: resolved.pkColumn ?? 'id' });
 
   if (error) {
     const err = new Error(error.message) as FirestoreError;
@@ -483,7 +485,8 @@ export async function updateDoc<T = DocumentData>(
 ): Promise<void> {
   const client = getClient(docRef);
   const resolved = resolveTablePath(docRef.segments);
-  const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
+  const effectivePk = resolved.pkColumn ?? 'id';
+  const lookupId = effectivePk === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
 
   const hasFieldOp = Object.values(data).some(isFieldOperation);
   if (resolved.isJsonEnvelope) {
@@ -499,10 +502,11 @@ export async function updateDoc<T = DocumentData>(
   }
 
   const row = documentToRow(resolved, patchPayload);
-  delete row[resolved.pkColumn];
+  const deletePk = resolved.pkColumn ?? 'id';
+  delete row[deletePk];
   delete row.firebase_id;
 
-  let builder: any = client.from(resolved.table).update(row).eq(resolved.pkColumn, lookupId);
+  let builder: any = client.from(resolved.table).update(row).eq(effectivePk, lookupId);
   for (const [col, val] of Object.entries(resolved.parentFilters)) {
     builder = builder.eq(col, val);
   }
@@ -518,9 +522,10 @@ export async function updateDoc<T = DocumentData>(
 export async function deleteDoc(docRef: DocumentReference<any>): Promise<void> {
   const client = getClient(docRef);
   const resolved = resolveTablePath(docRef.segments);
-  const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
+  const effectivePk = resolved.pkColumn ?? 'id';
+  const lookupId = effectivePk === 'email' ? (resolved.docId || docRef.id).toLowerCase() : (resolved.docId || docRef.id);
 
-  let builder: any = client.from(resolved.table).delete().eq(resolved.pkColumn, lookupId);
+  let builder: any = client.from(resolved.table).delete().eq(effectivePk, lookupId);
   for (const [col, val] of Object.entries(resolved.parentFilters)) {
     builder = builder.eq(col, val);
   }

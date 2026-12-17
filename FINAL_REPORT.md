@@ -98,7 +98,7 @@
   - Adds unique index `staff_pins_uid_key` on `staff_pins.uid`
   - Idempotent (`IF NOT EXISTS` / `DO $$` guards)
 - **Required extensions**: None (scrypt is pure Node.js; no DB extension needed)
-- **Prerequisites**: 
+- **Prerequisites**:
   - RLS already enabled on `staff_pins` (per migration 20261127000009)
   - `SUPABASE_SERVICE_ROLE_KEY` configured for server-side writes
   - App code changes deployed before this migration

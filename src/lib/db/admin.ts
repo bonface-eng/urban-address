@@ -106,7 +106,8 @@ export class AdminDocumentReference {
     const resolved = resolveTablePath(this.segments);
     const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || this.id).toLowerCase() : (resolved.docId || this.id);
 
-    let builder: any = this.client.from(resolved.table).select('*').eq(resolved.pkColumn, lookupId);
+    const effectivePk = resolved.pkColumn ?? 'id';
+    let builder: any = this.client.from(resolved.table).select('*').eq(effectivePk, lookupId);
     for (const [col, val] of Object.entries(resolved.parentFilters)) {
       builder = builder.eq(col, val);
     }
@@ -134,7 +135,7 @@ export class AdminDocumentReference {
 
     const { error } = await this.client
       .from(resolved.table)
-      .upsert(row, { onConflict: resolved.pkColumn });
+      .upsert(row, { onConflict: resolved.pkColumn ?? 'id' });
 
     if (error) throw new Error(`[SUPABASE_ADMIN_SET:${resolved.table}] ${error.message}`);
   }
@@ -149,9 +150,10 @@ export class AdminDocumentReference {
 
   async delete(): Promise<void> {
     const resolved = resolveTablePath(this.segments);
-    const lookupId = resolved.pkColumn === 'email' ? (resolved.docId || this.id).toLowerCase() : (resolved.docId || this.id);
+    const effectivePk = resolved.pkColumn ?? 'id';
+    const lookupId = effectivePk === 'email' ? (resolved.docId || this.id).toLowerCase() : (resolved.docId || this.id);
 
-    let builder: any = this.client.from(resolved.table).delete().eq(resolved.pkColumn, lookupId);
+    let builder: any = this.client.from(resolved.table).delete().eq(effectivePk, lookupId);
     for (const [col, val] of Object.entries(resolved.parentFilters)) {
       builder = builder.eq(col, val);
     }
@@ -280,7 +282,8 @@ export class AdminQuery {
     const rows = Array.isArray(data) ? data : [];
     const docs = rows.map(row => {
       const converted = rowToDocument(resolved, row) || {};
-      const docId = String((converted as any).id || row[resolved.pkColumn] || row.id);
+      const pk = resolved.pkColumn ?? 'id';
+      const docId = String((converted as any).id || row[pk] || row.id);
       let refSegments = [...this.segments, docId];
       if (this.isCollectionGroup && resolved.table === 'user_fleet' && row.owner_uid) {
         refSegments = ['users', String(row.owner_uid), 'fleet', String(row.plate_number || docId)];
