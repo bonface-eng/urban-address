@@ -144,7 +144,8 @@ describe('POST /api/auth/pin', () => {
     mocks.assertStaffAccessAllowed.mockImplementation(() => { throw new Error('ACCOUNT_DISABLED'); });
     const response = await POST(makeRequest());
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: 'Staff ID or PIN is incorrect, or the account is unavailable.' });
     expect(mocks.generateLink).not.toHaveBeenCalled();
   });
 
