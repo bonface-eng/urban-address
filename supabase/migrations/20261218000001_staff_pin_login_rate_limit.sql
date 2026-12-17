@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS public.staff_pin_login_attempts (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE INDEX IF NOT EXISTS staff_pin_login_attempts_updated_at_idx
+  ON public.staff_pin_login_attempts(updated_at);
+
 ALTER TABLE public.staff_pin_login_attempts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.staff_pin_login_attempts FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.staff_pin_login_attempts TO service_role;
@@ -34,6 +37,10 @@ BEGIN
      OR p_window_seconds < 30 OR p_window_seconds > 3600 THEN
     RAISE EXCEPTION 'Invalid PIN login limiter arguments';
   END IF;
+
+  -- Keep only a short rolling history of opaque HMAC keys.
+  DELETE FROM public.staff_pin_login_attempts
+  WHERE updated_at < v_now - interval '7 days';
 
   INSERT INTO public.staff_pin_login_attempts(attempt_key)
   VALUES (p_attempt_key)
