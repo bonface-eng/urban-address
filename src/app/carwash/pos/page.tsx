@@ -96,6 +96,10 @@ function getLineKey(item: CartLineItem): string {
   return item.lineKey || `${item.productId}::${item.notes || ''}::${item.price}`;
 }
 
+function isMotorbikeService(service: { name?: unknown; category?: unknown }): boolean {
+  return /motorbike|motorcycle/i.test(`${String(service.name ?? '')} ${String(service.category ?? '')}`);
+}
+
 export default function CarwashPOS() {
   const firestore = useDb();
   const { user } = useUser();
@@ -108,6 +112,7 @@ export default function CarwashPOS() {
   const [vehicleSize, setVehicleSize] = useState<VehicleSize>('STANDARD');
   const [recallSearch, setRecallSearch] = useState('');
   const [jobType, setJobType] = useState<'VEHICLE' | 'CARPET'>('VEHICLE');
+  const [vehicleKind, setVehicleKind] = useState<'CAR' | 'MOTORBIKE'>('CAR');
   const [checkoutStep, setCheckoutStep] = useState<'CART' | 'PAYMENT' | 'SUCCESS' | 'RECALL'>('CART');
 
   const [plateNumber, setPlateNumber] = useState('');
@@ -174,6 +179,8 @@ export default function CarwashPOS() {
         const parsed = JSON.parse(saved);
         if (parsed.cart) setCart(parsed.cart);
         if (parsed.jobType) setJobType(parsed.jobType);
+        if (parsed.vehicleKind === 'CAR' || parsed.vehicleKind === 'MOTORBIKE') setVehicleKind(parsed.vehicleKind);
+        else if (String(parsed.vehicleMake || '').toUpperCase() === 'MOTORBIKE') setVehicleKind('MOTORBIKE');
         if (parsed.vehicleSize) setVehicleSize(parsed.vehicleSize);
         if (parsed.plateNumber) setPlateNumber(parsed.plateNumber);
         if (parsed.vehicleMake) setVehicleMake(parsed.vehicleMake);
@@ -198,6 +205,7 @@ export default function CarwashPOS() {
     const state = {
       cart,
       jobType,
+      vehicleKind,
       vehicleSize,
       plateNumber,
       vehicleMake,
@@ -214,6 +222,7 @@ export default function CarwashPOS() {
   }, [
     cart,
     jobType,
+    vehicleKind,
     vehicleSize,
     plateNumber,
     vehicleMake,
@@ -230,7 +239,7 @@ export default function CarwashPOS() {
 
   // Auto-fill vehicle details from plate lookup
   useEffect(() => {
-    if (!firestore || !plateNumber || plateNumber.length < 3 || jobType === 'CARPET') return;
+    if (!firestore || !plateNumber || plateNumber.length < 3 || jobType === 'CARPET' || vehicleKind === 'MOTORBIKE') return;
     const normalized = plateNumber.toUpperCase().trim();
     const timer = setTimeout(async () => {
       try {
@@ -247,7 +256,7 @@ export default function CarwashPOS() {
       }
     }, 500);
     return () => clearTimeout(timer);
-  }, [firestore, plateNumber, jobType]);
+  }, [firestore, plateNumber, jobType, vehicleKind]);
 
   // Existing Carpet services in inventory remain untouched
   const inventoryServicesQuery = useMemoSupabase(() => {
@@ -321,17 +330,19 @@ export default function CarwashPOS() {
     const queryLower = searchTerm.trim().toLowerCase();
     return [...filterCarwashServicesByType(catalogServices, 'vehicle')]
       .filter((s) => s.isActive !== false)
+      .filter((s) => vehicleKind === 'MOTORBIKE' ? isMotorbikeService(s) : !isMotorbikeService(s))
       .filter((s) => selectedCategory === 'All' || s.category === selectedCategory)
       .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower))
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name));
-  }, [catalogServices, selectedCategory, searchTerm]);
+  }, [catalogServices, selectedCategory, searchTerm, vehicleKind]);
 
   const vehicleInventoryServices = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
     return filterCarwashServicesByType(availableInventoryServices, 'vehicle')
+      .filter((s) => vehicleKind === 'MOTORBIKE' ? isMotorbikeService(s) : !isMotorbikeService(s))
       .filter((s) => selectedCategory === 'All' || s.category === selectedCategory)
       .filter((s) => !queryLower || s.name.toLowerCase().includes(queryLower) || s.category.toLowerCase().includes(queryLower));
-  }, [availableInventoryServices, searchTerm, selectedCategory]);
+  }, [availableInventoryServices, searchTerm, selectedCategory, vehicleKind]);
 
   const carpetCatalogServices = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
@@ -361,12 +372,26 @@ export default function CarwashPOS() {
       return;
     }
     setJobType(nextMode);
+    setVehicleKind('CAR');
     setSelectedCategory('All');
     setPlateNumber('');
     setVehicleMake('');
     setVehicleModel('');
     setVehicleColor('#FFFFFF');
     setCarpetDimensions('');
+  };
+
+  const changeVehicleKind = (nextKind: 'CAR' | 'MOTORBIKE') => {
+    if (vehicleKind === nextKind) return;
+    if (cart.length > 0) {
+      toast({ title: 'Cart has items', description: 'Finish, hold, or clear this bill before changing the vehicle type.' });
+      return;
+    }
+    setVehicleKind(nextKind);
+    setSelectedCategory('All');
+    setVehicleMake(nextKind === 'MOTORBIKE' ? 'MOTORBIKE' : '');
+    setVehicleModel('');
+    setVehicleColor('#FFFFFF');
   };
 
   const addLineItemToCart = (item: CartLineItem) => {
@@ -832,6 +857,7 @@ export default function CarwashPOS() {
 
   const handleNewTransaction = () => {
     setCart([]);
+    setVehicleKind('CAR');
     setPlateNumber('');
     setVehicleMake('');
     setVehicleModel('');
@@ -848,6 +874,7 @@ export default function CarwashPOS() {
   const loadPendingOrder = (order: Order) => {
     setCart((order.items || []).map((i) => ({ ...i, serviceType: resolveCarwashServiceType(i.serviceType), status: 'COMMITTED' as const })));
     if (order.jobType) setJobType(order.jobType);
+    setVehicleKind(order.jobType === 'VEHICLE' && String(order.vehicleMake || '').toUpperCase() === 'MOTORBIKE' ? 'MOTORBIKE' : 'CAR');
     setPlateNumber(order.plateNumber || '');
     setVehicleMake(order.vehicleMake || '');
     setVehicleModel(order.vehicleModel || '');
@@ -991,6 +1018,17 @@ export default function CarwashPOS() {
             </div>
           </div>
 
+          {jobType === 'VEHICLE' && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500">Vehicle Type</span>
+              <div role="group" aria-label="Vehicle type" className="inline-flex rounded-lg bg-zinc-100 p-1">
+                <Button type="button" size="sm" variant={vehicleKind === 'CAR' ? 'default' : 'ghost'} onClick={() => changeVehicleKind('CAR')} className={cn('h-8 rounded-md px-4 text-[10px] font-black uppercase', vehicleKind === 'CAR' ? 'bg-zinc-900 text-white' : 'text-zinc-600')}>Car</Button>
+                <Button type="button" size="sm" variant={vehicleKind === 'MOTORBIKE' ? 'default' : 'ghost'} onClick={() => changeVehicleKind('MOTORBIKE')} className={cn('h-8 rounded-md px-4 text-[10px] font-black uppercase', vehicleKind === 'MOTORBIKE' ? 'bg-zinc-900 text-white' : 'text-zinc-600')}>Motorbike</Button>
+              </div>
+              {vehicleKind === 'MOTORBIKE' && <span className="text-[10px] font-semibold text-zinc-500">Motorbike wash pricing is loaded from the active Car Wash service catalogue.</span>}
+            </div>
+          )}
+
           {/* Entry Fields Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="min-w-0 space-y-1.5 relative">
@@ -1038,7 +1076,7 @@ export default function CarwashPOS() {
               )}
             </div>
 
-            {jobType === 'VEHICLE' ? (
+            {jobType === 'VEHICLE' && vehicleKind === 'CAR' ? (
               <>
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="pos-vehicle-make" className="text-[11px] font-bold text-zinc-600 uppercase tracking-wider px-0.5 block">
@@ -1120,6 +1158,10 @@ export default function CarwashPOS() {
                   </div>
                 </div>
               </>
+            ) : jobType === 'VEHICLE' ? (
+              <div className="sm:col-span-3 flex min-h-[44px] items-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 text-xs font-semibold text-zinc-600">
+                Motorbike selected. Enter its registration number, then choose the MOTORBIKE service from the catalogue.
+              </div>
             ) : (
               <>
                 <div className="min-w-0 sm:col-span-2 space-y-1.5">
@@ -1208,7 +1250,7 @@ export default function CarwashPOS() {
           </div>
 
           {/* Category filter pills for Vehicle mode */}
-          {jobType === 'VEHICLE' && (
+          {jobType === 'VEHICLE' && vehicleKind === 'CAR' && (
             <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Filter car wash services by category">
               <button
                 type="button"
