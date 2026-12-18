@@ -18,7 +18,8 @@ The same mismatch existed in the settings PIN-save request: it sent the adapted 
 - POS account switching refreshes the shared Supabase auth observer and reloads the active staff profile from the canonical Supabase-backed profile data.
 - PIN creation and clearing use the existing service-role-only `set_staff_pin_credential(text,text,text,text,integer,text)` and `clear_staff_pin_credential(text)` RPCs. Direct-table fallback writes have been removed so an RPC permission/schema failure cannot be silently hidden by a different write path.
 - Clearing a PIN first clears known Supabase terminal compatibility copies; if that cleanup fails, the canonical PIN remains intact.
-- API and persistence tests cover Supabase identity verification, one-time session exchange, canonical PIN write failures, stale compatibility credentials, and safe PIN clearing.
+- PIN attempts use durable service-role-only Supabase rate-limit RPCs keyed by canonical staff UUID and request IP, so attempts are enforced across serverless instances and cannot be bypassed by changing legacy identifiers or terminal IDs.
+- API and persistence tests cover Supabase identity verification, one-time session exchange, durable rate-limit failures, canonical PIN write failures, stale compatibility credentials, and safe PIN clearing.
 
 ## Production database verification
 
