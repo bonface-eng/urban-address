@@ -5,6 +5,7 @@ const mockAuthorizeAdminRequest = vi.fn();
 const mockGetSupabaseAdminClient = vi.fn();
 const calls = { insert: [] as any[], deleted: [] as string[] };
 
+
 vi.mock('@/lib/admin-auth', () => ({
   authorizeAdminRequest: (...args: any[]) => mockAuthorizeAdminRequest(...args),
 }));
@@ -16,7 +17,7 @@ import { GET, DELETE } from './route';
 
 const ITEM = { id: 'prod-1', name: 'Engine Oil', unit: 'STORE', price: 1000, cost_price: 700, stock_level: 5 };
 
-function makeBuilder(table: string, state: { logError: any }) {
+function makeBuilder(table: string, state: { logError: any; countError: any }) {
   const builder: any = {
     _table: table,
     _op: 'select',
@@ -32,7 +33,7 @@ function makeBuilder(table: string, state: { logError: any }) {
     then: (resolve: any) => {
       if (builder._op === 'insert') return Promise.resolve({ error: state.logError }).then(resolve);
       if (builder._op === 'delete') { calls.deleted.push(table); return Promise.resolve({ error: null }).then(resolve); }
-      if (builder._countMode) return Promise.resolve({ count: 2, error: null }).then(resolve);
+      if (builder._countMode) return Promise.resolve({ count: 2, error: state.countError }).then(resolve);
       return Promise.resolve({ data: ITEM, error: null }).then(resolve);
     },
   };
@@ -47,13 +48,13 @@ const req = (method: string, body?: any) =>
 const ctx = { params: Promise.resolve({ id: 'prod-1' }) };
 
 describe('admin inventory delete endpoint', () => {
-  let state = { logError: null as any };
+  let state = { logError: null as any, countError: null as any };
 
   beforeEach(() => {
     vi.clearAllMocks();
     calls.insert.length = 0;
     calls.deleted.length = 0;
-    state = { logError: null };
+    state = { logError: null, countError: null };
     mockGetSupabaseAdminClient.mockImplementation(() => ({ from: (t: string) => makeBuilder(t, state) }));
   });
 
@@ -76,6 +77,19 @@ describe('admin inventory delete endpoint', () => {
     mockAuthorizeAdminRequest.mockResolvedValue({ uid: 'admin-1', email: 'admin@test.com', role: 'ADMIN' });
     const res = await DELETE(req('DELETE', { confirmName: 'Engine Oil' }), ctx);
     expect(res.status).toBe(503);
+    expect(calls.deleted).toEqual([]);
+  });
+
+  it('fails closed when reference counting fails during impact analysis', async () => {
+    state.countError = { message: 'permission denied while reading order references' };
+    mockAuthorizeAdminRequest.mockResolvedValue({ uid: 'admin-1', email: 'admin@test.com', role: 'ADMIN' });
+
+    const getRes = await GET(req('GET'), ctx);
+    expect(getRes.status).toBe(500);
+
+    const deleteRes = await DELETE(req('DELETE', { confirmName: 'Engine Oil' }), ctx);
+    expect(deleteRes.status).toBe(500);
+    expect(calls.insert).toEqual([]);
     expect(calls.deleted).toEqual([]);
   });
 
