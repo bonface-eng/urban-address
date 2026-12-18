@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 import { scryptSync } from 'node:crypto';
-import { terminalPinAttemptLimiter } from '@/lib/pin-credentials';
 
 const SUPABASE_ID = '11111111-1111-4111-8111-111111111111';
 const LEGACY_UID = 'legacy-firebase-uid';
@@ -44,6 +43,8 @@ interface TestState {
   staffPins: any[];
   terminalRows: any[];
   writeError: string | null;
+  rateAllowed: boolean;
+  rateLimitError: string | null;
   auditCalls: number;
 }
 
@@ -101,7 +102,16 @@ function makeSupabase(state: TestState) {
 
   return {
     from: builder,
-    rpc: async () => ({ data: null, error: state.writeError ? { message: state.writeError } : null }),
+    rpc: async (name: string) => {
+      if (name === 'consume_staff_pin_login_attempt') {
+        return {
+          data: [{ allowed: state.rateAllowed, retry_after_seconds: state.rateAllowed ? 0 : 600 }],
+          error: state.rateLimitError ? { message: state.rateLimitError } : null,
+        };
+      }
+      if (name === 'clear_staff_pin_login_attempt') return { data: null, error: null };
+      return { data: null, error: state.writeError ? { message: state.writeError } : null };
+    },
     auth: { admin: { generateLink: mocks.generateLink } },
   };
 }
@@ -152,6 +162,8 @@ function makeState(): TestState {
     staffPins: [{ uid: SUPABASE_ID, pin_salt: 'salt', pin_hash: scryptSync('1234', 'salt' + PEPPER, 64).toString('hex') }],
     terminalRows: [],
     writeError: null,
+    rateAllowed: true,
+    rateLimitError: null,
     auditCalls: 0,
   };
 }
@@ -161,9 +173,9 @@ describe('POST /api/terminal/pin', () => {
 
   beforeEach(() => {
     process.env.STAFF_PIN_PEPPER = PEPPER;
+    process.env.STAFF_PIN_RATE_LIMIT_SECRET = 'test-rate-limit-secret';
     delete process.env.STAFF_PIN_LEGACY_PEPPERS;
     vi.clearAllMocks();
-    terminalPinAttemptLimiter.clear(`${SUPABASE_ID}:${DEVICE_ID}`);
     state = makeState();
     mocks.getUser.mockResolvedValue({ data: { user: { id: SUPABASE_ID, email: 'cashier@example.com' } }, error: null });
     mocks.verifyOtp.mockResolvedValue({
@@ -215,6 +227,21 @@ describe('POST /api/terminal/pin', () => {
 
     expect((await POST(makeRequest('verify-pin', { pin: '1234' }))).status).toBe(401);
     expect((await POST(makeRequest('verify-pin', { pin: '5678' }))).status).toBe(200);
+  });
+
+  it('blocks PIN guesses when the durable Supabase rate limiter denies the attempt', async () => {
+    state.rateAllowed = false;
+    const response = await POST(makeRequest('verify-pin'));
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('600');
+    expect(mocks.generateLink).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the durable Supabase rate limiter is unavailable', async () => {
+    state.rateLimitError = 'RPC unavailable';
+    const response = await POST(makeRequest('verify-pin'));
+    expect(response.status).toBe(503);
+    expect(mocks.generateLink).not.toHaveBeenCalled();
   });
 
   it('rejects an incorrect PIN without creating a Supabase session', async () => {
