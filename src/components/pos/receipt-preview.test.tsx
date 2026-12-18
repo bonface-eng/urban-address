@@ -144,4 +144,50 @@ describe('Thermal Receipt Formatting', () => {
     expect(loungeTxt).toContain('TEL: 0789622622');
     expect(carwashTxt).toContain('TEL: 0789622622');
   });
+
+  it('prints carpet reference and dimensions without vehicle metadata', () => {
+    const carpetOrder = {
+      ...unpaidQuote,
+      id: 'TEST-CARPET-001',
+      status: 'PAID',
+      jobType: 'CARPET',
+      plateNumber: 'Living Room',
+      vehicleMake: 'CARPET',
+      vehicleModel: 'SERVICE',
+      carpetDimensions: '5m x 4m',
+      items: [{ name: 'CARPET 5*8', price: 700, quantity: 1 }],
+    };
+
+    render(<ReceiptPreview data={carpetOrder} />);
+    expect(screen.getAllByText(/CARPET SERVICE/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/REFERENCE:/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/5m x 4m/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/VEHICLE  :/i)).toBeNull();
+
+    const textReceipt = generateReceiptTxt(carpetOrder);
+    expect(textReceipt).toContain('REF: Living Room');
+    expect(textReceipt).toContain('SIZE   : 5m x 4m');
+    expect(textReceipt).not.toContain('VEHICLE: CARPET SERVICE');
+  });
+
+  it('identifies motorbike as a vehicle type on the customer receipt', () => {
+    const motorbikeOrder = {
+      ...unpaidQuote,
+      id: 'TEST-MOTORBIKE-001',
+      status: 'PAID',
+      jobType: 'VEHICLE',
+      plateNumber: 'KMK 123A',
+      vehicleMake: 'MOTORBIKE',
+      vehicleModel: '',
+      items: [{ name: 'MOTORBIKE', price: 100, quantity: 1 }],
+    };
+
+    render(<ReceiptPreview data={motorbikeOrder} />);
+    expect(screen.getAllByText(/VEHICLE TYPE:/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/MOTORBIKE/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/KMK 123A/i).length).toBeGreaterThan(0);
+
+    const textReceipt = generateReceiptTxt(motorbikeOrder);
+    expect(textReceipt).toContain('VEHICLE TYPE: MOTORBIKE');
+  });
 });
