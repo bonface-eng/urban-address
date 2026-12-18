@@ -84,11 +84,14 @@ export function generateReceiptTxt(data: any, settings?: any): string {
   if (isCarwash) content += `ATTENDANT: ${(data.attendantName || 'UNASSIGNED').toUpperCase()}\n`;
   if (data.customerName) content += `CUSTOMER: ${data.customerName.toUpperCase()}\n`;
   if (data.customerPhone) content += `PHONE: ${data.customerPhone}\n`;
-  if (data.vehicleMake || data.vehicleModel) content += `VEHICLE: ${[data.vehicleMake, data.vehicleModel].filter(Boolean).join(' ').toUpperCase()}\n`;
-  if (data.vehicleColor && isCarwash) content += `COLOUR: ${String(data.vehicleColor).toUpperCase()}\n`;
+  if (isCarwash && !isCarpet && (data.vehicleMake || data.vehicleModel)) {
+    const isMotorbike = String(data.vehicleMake || '').toUpperCase() === 'MOTORBIKE';
+    content += `${isMotorbike ? 'VEHICLE TYPE' : 'VEHICLE'}: ${[data.vehicleMake, data.vehicleModel].filter(Boolean).join(' ').toUpperCase()}\n`;
+  }
+  if (data.vehicleColor && isCarwash && !isCarpet) content += `COLOUR: ${String(data.vehicleColor).toUpperCase()}\n`;
   if (data.tableNumber) content += `TABLE  : ${data.tableNumber}\n`;
   if (data.plateNumber) content += `${isCarpet ? 'REF' : 'VEHICLE'}: ${data.plateNumber}\n`;
-  if (data.carpetDimensions) content += `SIZE   : ${data.carpetDimensions}\n`;
+  if (data.carpetDimensions && isCarpet) content += `SIZE   : ${data.carpetDimensions}\n`;
   
   content += "\n" + separator + "\n";
 

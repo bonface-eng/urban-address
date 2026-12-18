@@ -6,6 +6,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { getAuth } from '@/lib/db';
 import { 
   Car, 
+  Bike,
   Plus, 
   Clock, 
   CheckCircle2, 
@@ -306,6 +307,7 @@ function JobRow({ job, onStatusUpdate, onEdit, onDelete, waitTime }: { job: Carw
   const isInProgress = job.status === 'IN_PROGRESS';
   const isQueued = job.status === 'QUEUED';
   const isCarpet = job.jobType === 'CARPET';
+  const isMotorbike = !isCarpet && (String(job.vehicleMake || '').toUpperCase() === 'MOTORBIKE' || /motorbike|motorcycle/i.test(job.service || ''));
 
   return (
     <div className={cn(
@@ -320,7 +322,7 @@ function JobRow({ job, onStatusUpdate, onEdit, onDelete, waitTime }: { job: Carw
             isInProgress ? "bg-amber-50 text-amber-500" :
             "bg-green-50 text-green-500"
           )}>
-             {isCarpet ? <Layers className="w-6 h-6 md:w-7 md:h-7" /> : <Car className="w-6 h-6 md:w-7 md:h-7" />}
+             {isCarpet ? <Layers className="w-6 h-6 md:w-7 md:h-7" /> : isMotorbike ? <Bike className="w-6 h-6 md:w-7 md:h-7" /> : <Car className="w-6 h-6 md:w-7 md:h-7" />}
           </div>
 
           <div className="flex-1 min-w-0">
@@ -328,7 +330,8 @@ function JobRow({ job, onStatusUpdate, onEdit, onDelete, waitTime }: { job: Carw
                 <h3 className={cn(
                   "text-xl md:text-2xl font-black tracking-tighter text-zinc-900 uppercase",
                   !isCarpet && "font-mono"
-                )}>{job.plateNumber}</h3>
+                )}>{isCarpet ? (job.plateNumber || 'CARPET SERVICE') : job.plateNumber}</h3>
+                {isMotorbike && <Badge variant="outline" className="text-[7px] md:text-[8px] font-black uppercase border-none bg-blue-50 text-blue-700">MOTORBIKE</Badge>}
                 {job.vehicleColor && (
                   <div 
                     className="w-3.5 h-3.5 rounded-full border border-zinc-200 shadow-inner" 
