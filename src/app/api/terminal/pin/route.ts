@@ -1,9 +1,9 @@
+import { createHmac } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbAdmin } from '@/lib/db/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createPinHash, maskIdentifier, verifyPinHashDetailed } from '@/lib/admin-auth';
-import { terminalPinAttemptLimiter } from '@/lib/pin-credentials';
 import {
   assertStaffAccessAllowed,
   getStoredPinCredentials,
@@ -28,6 +28,18 @@ function jsonError(message: string, status: number) {
 function roleFor(identity: StaffIdentity, authUid: string): string {
   if (authUid === PRIMARY_SUPER_ADMIN_ID || identity.supabaseId === PRIMARY_SUPER_ADMIN_ID) return 'ADMIN';
   return identity.role;
+}
+
+function pinRateKey(scope: string, value: string, secret: string): string {
+  return createHmac('sha256', secret).update(`terminal-pin:${scope}:${value}`).digest('hex');
+}
+
+function requestIp(request: NextRequest): string {
+  return (
+    request.headers.get('x-real-ip')?.trim() ||
+    request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() ||
+    'unknown'
+  ).slice(0, 80);
 }
 
 interface AuthenticatedStaff {
@@ -202,15 +214,32 @@ export async function POST(request: NextRequest) {
         return jsonError('This account is not authorized for staff terminal access.', 403);
       }
 
-      const attemptKey = `${target.supabaseId}:${deviceId}`;
-      const attempt = terminalPinAttemptLimiter.check(attemptKey);
-      if (attempt.blockedUntil > Date.now()) {
-        console.warn('[TERMINAL_PIN_THROTTLED]', {
-          uid: uidLabel,
-          deviceId,
-          retryAfterSeconds: Math.ceil(attempt.retryAfterMs / 1000),
+      const rateSecret = process.env.STAFF_PIN_RATE_LIMIT_SECRET?.trim() ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+      if (!rateSecret) {
+        return jsonError('PIN verification is temporarily unavailable. Please sign in with your password.', 503);
+      }
+      const rateKeys = [
+        { key: pinRateKey('identity', target.supabaseId, rateSecret), max: 5 },
+        { key: pinRateKey('ip', requestIp(request), rateSecret), max: 20 },
+      ];
+      for (const bucket of rateKeys) {
+        const { data: rateData, error: rateError } = await supaAdmin.rpc('consume_staff_pin_login_attempt', {
+          p_attempt_key: bucket.key,
+          p_max_attempts: bucket.max,
+          p_window_seconds: 600,
         });
-        return jsonError('Too many attempts. Try again in 10 minutes.', 429);
+        if (rateError) {
+          console.error('[TERMINAL_PIN_RATE_LIMIT]', { message: rateError.message });
+          return jsonError('PIN verification is temporarily unavailable. Please sign in with your password.', 503);
+        }
+        const rateResult = Array.isArray(rateData) ? rateData[0] : rateData;
+        if (!rateResult || rateResult.allowed !== true) {
+          const retryAfter = Math.max(1, Number(rateResult?.retry_after_seconds || 600));
+          const response = jsonError('Too many attempts. Try again in 10 minutes.', 429);
+          response.headers.set('Retry-After', String(retryAfter));
+          return response;
+        }
       }
 
       const credentials = await getStoredPinCredentials(supaAdmin, target, {
@@ -232,18 +261,19 @@ export async function POST(request: NextRequest) {
       }
 
       if (!matched) {
-        const state = terminalPinAttemptLimiter.recordFailure(attemptKey);
         console.warn('[TERMINAL_PIN_INVALID]', {
           uid: uidLabel,
           deviceId,
           credentialCount: credentials.length,
           sources: credentials.map((credential) => credential.source),
-          blocked: state.blockedUntil > 0,
         });
         return jsonError('Incorrect PIN.', 401);
       }
 
-      terminalPinAttemptLimiter.clear(attemptKey);
+      await Promise.all(rateKeys.map(async ({ key }) => {
+        const { error } = await supaAdmin.rpc('clear_staff_pin_login_attempt', { p_attempt_key: key });
+        if (error) console.warn('[TERMINAL_PIN_RATE_LIMIT_CLEAR]', { message: error.message });
+      }));
       console.info('[TERMINAL_PIN_VERIFIED]', {
         uid: uidLabel,
         deviceId,
