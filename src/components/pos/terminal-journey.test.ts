@@ -9,6 +9,7 @@ describe('shared staff terminal journey', () => {
   const welcome = read('src/components/pos/terminal-welcome.tsx');
   const terminal = read('src/hooks/use-terminal.tsx');
   const pinApi = read('src/app/api/terminal/pin/route.ts');
+  const settings = read('src/app/settings/page.tsx');
   const adminAuth = read('src/lib/admin-auth.ts');
   const pinCredentials = read('src/lib/pin-credentials.ts');
   const adminSql = read('supabase/migrations/20261127000009_admin_full_access.sql');
@@ -51,15 +52,27 @@ describe('shared staff terminal journey', () => {
     expect(lock).not.toContain('acknowledge-disclaimer');
   });
 
-  it('uses a server-verified PIN to switch the active Supabase identity', () => {
+  it('does not send Supabase access tokens to Firebase token verifiers for PIN setup', () => {
+    expect(lock).not.toContain('getIdToken');
+    expect(lock).not.toContain('Authorization:');
+    expect(settings).not.toContain('getIdToken');
+    expect(settings).not.toContain('Authorization:');
+    expect(pinApi).toContain('supabase.auth.getUser()');
+    expect(pinApi).not.toContain('verifyIdToken');
+  });
+
+  it('uses a server-verified PIN and a normal Supabase Auth cookie session to switch the active identity', () => {
     expect(terminal).toContain("action: 'verify-pin'");
-    expect(terminal).toContain('signInWithCustomToken(auth, payload.customToken)');
+    expect(terminal).toContain('await refreshAuth()');
+    expect(terminal).not.toContain('signInWithCustomToken(auth, payload.customToken)');
     expect(pinCredentials).toContain('scryptSync');
     expect(pinCredentials).toContain('timingSafeEqual');
     expect(pinCredentials).toContain('STAFF_PIN_LEGACY_PEPPERS');
     expect(adminAuth).toContain('verifyPinHashDetailed');
     expect(pinApi).toContain('verifyPinHashDetailed');
-    expect(pinApi).toContain('createCustomToken(target.supabaseId');
+    expect(pinApi).toContain('sessionClient.auth.verifyOtp');
+    expect(pinApi).not.toContain('createCustomToken');
+    expect(pinApi).toContain('supabase.auth.getUser()');
   });
 
   it('renders PIN failures inside the PIN form rather than using a toast', () => {

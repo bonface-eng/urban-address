@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useDb, useUser, useAuth } from '@/lib/data';
 import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, addDoc, onSnapshot } from '@/lib/db';
-import { signInWithEmailAndPassword, signInWithCustomToken, signOut, GoogleAuthProvider, signInWithPopup } from '@/lib/db';
+import { signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup } from '@/lib/db';
 import { POSTerminal, RegisterSession, UserProfile, BusinessUnit } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
 import { SYSTEM_CONFIG } from '@/lib/config';
@@ -34,7 +34,7 @@ const TerminalContext = createContext<TerminalContextType | undefined>(undefined
 export function TerminalProvider({ children }: { children: React.ReactNode }) {
   const firestore = useDb();
   const auth = useAuth();
-  const { user } = useUser();
+  const { user, refreshAuth } = useUser();
   const [activeTerminal, setActiveTerminal] = useState<POSTerminal | null>(null);
   const [activeCashier, setActiveCashier] = useState<UserProfile | null>(null);
   const [activeRegisterSession, setActiveRegisterSession] = useState<RegisterSession | null>(null);
@@ -315,44 +315,45 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
   }, [auth]);
 
   const switchWithPin = useCallback(async (targetUid: string, pin: string, deviceId: string): Promise<boolean> => {
-    if (!auth || !firestore || !auth.currentUser || !targetUid || !deviceId) return false;
+    if (!auth || !firestore || !targetUid || !deviceId) return false;
     try {
-      const idToken = await auth.currentUser.getIdToken();
       const response = await fetch('/api/terminal/pin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'verify-pin', targetUid, deviceId, pin }),
       });
-      const payload = await response.json();
-      if (!response.ok || typeof payload.customToken !== 'string') return false;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.success !== true) return false;
 
-      const credential = await signInWithCustomToken(auth, payload.customToken);
-      let profileSnap = await getDoc(doc(firestore, 'users', credential.user.uid));
-      if (!profileSnap.exists() && credential.user.id && credential.user.id !== credential.user.uid) {
-        // Legacy profiles may expose a Firebase uid while the session carries
-        // the Supabase UUID. Resolve by the real profile id before giving up.
-        const byId = await getDocs(query(collection(firestore, 'users'), where('id', '==', credential.user.id)));
-        if (!byId.empty) {
-          const match = byId.docs[0];
-          profileSnap = { exists: true, id: match.id, data: () => match.data() } as unknown as typeof profileSnap;
-        }
-      }
-      if (!profileSnap.exists()) {
+      // The route handler has replaced the HttpOnly Supabase session cookies
+      // with the verified operator's session. Refresh the shared auth observer.
+      const refreshedUser = await refreshAuth();
+      if (!refreshedUser?.id) return false;
+
+      const profileQuery = await getDocs(
+        query(collection(firestore, 'users'), where('id', '==', refreshedUser.id))
+      );
+      const profileDoc = profileQuery.docs[0];
+      if (!profileDoc?.exists()) {
         await signOut(auth);
         setActiveCashier(null);
         setIsLocked(true);
         return false;
       }
-      const profile = { ...profileSnap.data() };
+
+      const profile = { ...profileDoc.data() };
       delete profile.masterKey;
       delete profile.pin;
-      const safeProfile = { ...profile, uid: profileSnap.id } as UserProfile;
+      const safeProfile = { ...profile, uid: profile.uid || profileDoc.id } as UserProfile;
       if (!safeProfile.role || safeProfile.role === 'CLIENT') {
         await signOut(auth);
         setActiveCashier(null);
         setIsLocked(true);
         return false;
       }
+
       setActiveCashier(safeProfile);
       if (activeTerminal) {
         await updateDoc(doc(firestore, 'pos_terminals', activeTerminal.id), {
@@ -364,10 +365,10 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
       setIsLocked(false);
       return true;
     } catch (error) {
-      console.error('[TERMINAL] PIN identity switch failed:', error);
+      console.error('[TERMINAL] Supabase PIN identity switch failed:', error);
       return false;
     }
-  }, [auth, firestore, activeTerminal]);
+  }, [auth, firestore, activeTerminal, refreshAuth]);
 
   const openRegister = async (openingCash: number, unit: BusinessUnit) => {
     if (!firestore || !user) return;

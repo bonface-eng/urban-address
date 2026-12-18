@@ -176,10 +176,11 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
     let cancelled = false;
     (async () => {
       try {
-        const token = await authUser.getIdToken();
         const response = await fetch('/api/terminal/pin', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'register', targetUid: authUser.uid, deviceId }),
         });
         const payload = await response.json();
@@ -422,11 +423,11 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
 
       // Sign in directly as the active Supabase session
       const credential = await signInWithEmailAndPassword(primaryAuth, normalizedEmail, password);
-      const token = await credential.user.getIdToken(true);
-
       const registerResponse = await fetch('/api/terminal/pin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'register', targetUid: credential.user.uid, deviceId }),
       });
       const registered = await registerResponse.json();
@@ -439,7 +440,9 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
       if (trimmedPin) {
         const pinResponse = await fetch('/api/terminal/pin', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'set-pin', targetUid: credential.user.uid, deviceId, pin: trimmedPin }),
         });
         const pinResult = await pinResponse.json();
