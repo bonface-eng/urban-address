@@ -999,7 +999,7 @@ export default function CarwashPOS() {
                     jobType === 'CARPET' ? 'bg-zinc-900 text-white shadow-sm' : 'text-zinc-600'
                   )}
                 >
-                  Carpet
+                  Carpet Services
                 </Button>
               </div>
 
