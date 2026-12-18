@@ -289,4 +289,82 @@ describe('CarwashPOS end-to-end flow', () => {
     fireEvent.click(checkout);
     expect(screen.getByTestId('payment-view')).toBeInTheDocument();
   }, 15000);
+
+  it('restores a selectable Motorbike vehicle type and checks out using the configured KES 100 service', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        services: [
+          ...CAR_WASH_SERVICES,
+          {
+            id: 'motorbike-catalog-test',
+            name: 'MOTORBIKE',
+            category: 'Wash',
+            serviceType: 'vehicle',
+            pricingType: 'fixed',
+            price: 100,
+            currency: 'KES',
+            isActive: true,
+            sortOrder: 1002,
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<CarwashPOS />);
+    await waitFor(() => expect(screen.getByText('Normal Wash')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /^Motorbike$/i }));
+    expect(screen.getByText(/Motorbike selected/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Normal Wash/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Plate Number/i), { target: { value: 'KMK 123A' } });
+    fireEvent.click(await screen.findByRole('button', { name: /MOTORBIKE.*KES 100/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Checkout/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Complete Cash Sale/i }));
+
+    await waitFor(() => expect(mockBatchCommit).toHaveBeenCalledOnce());
+    const savedOrder = mockBatchSet.mock.calls.find(
+      (call) => call[1]?.type === 'CARWASH' && call[1]?.status === 'PAID'
+    )?.[1];
+
+    expect(savedOrder).toMatchObject({
+      jobType: 'VEHICLE',
+      vehicleMake: 'MOTORBIKE',
+      plateNumber: 'KMK 123A',
+      total: 100,
+    });
+    expect(savedOrder.items[0]).toMatchObject({
+      name: 'MOTORBIKE',
+      price: 100,
+      serviceType: 'vehicle',
+    });
+  }, 15000);
+
+  it('shows the complete carpet catalogue in the separate Carpet Services mode', async () => {
+    const carpetServices = Array.from({ length: 19 }, (_, index) => ({
+      id: `carpet-service-${index + 1}`,
+      name: `CARPET SERVICE ${index + 1}`,
+      category: 'Carpets and Rugs',
+      serviceType: 'carpet',
+      pricingType: 'fixed',
+      price: 400 + index * 50,
+      currency: 'KES',
+      isActive: true,
+      sortOrder: 1001,
+    }));
+
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ services: [...CAR_WASH_SERVICES, ...carpetServices] }),
+    } as Response);
+
+    render(<CarwashPOS />);
+    await waitFor(() => expect(screen.getByText('Normal Wash')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('tab', { name: /Carpet Services/i }));
+
+    expect(await screen.findAllByRole('button', { name: /^CARPET SERVICE/i })).toHaveLength(19);
+    expect(screen.getAllByText(/KES 400/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/KES 1,300/i).length).toBeGreaterThan(0);
+  }, 15000);
 });
