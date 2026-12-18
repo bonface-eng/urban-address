@@ -336,6 +336,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (message === 'AUTH_REQUIRED') return jsonError('Sign in is required.', 401);
+    if (message === 'STAFF_PROFILE_LOOKUP_UNAVAILABLE') return jsonError('Staff account verification is temporarily unavailable. Please try again shortly; contact an administrator if this continues.', 503);
     if (message === 'ACCOUNT_DISABLED') return jsonError('This staff account has been deactivated.', 403);
     if (message === 'ACCOUNT_PENDING_APPROVAL') {
       return jsonError('This staff account is awaiting approval.', 403);

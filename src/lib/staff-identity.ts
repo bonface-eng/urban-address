@@ -68,7 +68,10 @@ export async function resolveStaffIdentity(
   const value = String(identifier || '').trim();
   if (!value || !SAFE_IDENTIFIER.test(value)) return null;
 
-  const columns: Array<keyof ProfileRow> = ['id', 'uid', 'firebase_id'];
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  const columns: Array<keyof ProfileRow> = [];
+  if (isUuid) columns.push('id');
+  columns.push('uid', 'firebase_id');
   if (value.includes('@')) columns.push('email');
 
   for (const column of columns) {
@@ -77,7 +80,12 @@ export async function resolveStaffIdentity(
       .select('id, uid, firebase_id, email, display_name, role, account_type, approval_status, status, disabled')
       .eq(column, value)
       .maybeSingle();
-    if (error) continue; // e.g. id.eq with a legacy non-UUID value — try the next column.
+    // A database/API-key/schema failure is not evidence that the person is
+    // not staff. Propagate it so the route can return a service-unavailable
+    // response instead of the misleading "valid staff account required" 403.
+    if (error) {
+      throw new Error('STAFF_PROFILE_LOOKUP_UNAVAILABLE');
+    }
     const identity = normalize(data as ProfileRow | null);
     if (identity) return identity;
   }
