@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { storePinCredential } from './staff-pin-store';
 import type { StaffIdentity } from './staff-identity';
@@ -29,7 +30,7 @@ describe('storePinCredential', () => {
   it('uses the canonical Supabase RPC for PIN creation and does not fall back to direct table writes', async () => {
     const supabase = makeSupabase();
     const result = await storePinCredential(
-      supabase as any,
+      supabase as unknown as SupabaseClient,
       identity,
       { salt: '0123456789abcdef0123456789abcdef', hash: 'a'.repeat(128) },
       { logTag: '[TEST]', uidLabel: '1111...1111' }
@@ -50,7 +51,7 @@ describe('storePinCredential', () => {
   it('fails closed when the canonical PIN RPC rejects a write', async () => {
     const supabase = makeSupabase('permission denied');
     const result = await storePinCredential(
-      supabase as any,
+      supabase as unknown as SupabaseClient,
       identity,
       { salt: '0123456789abcdef0123456789abcdef', hash: 'a'.repeat(128) },
       { logTag: '[TEST]', uidLabel: '1111...1111' }
@@ -64,7 +65,7 @@ describe('storePinCredential', () => {
   it('clears compatibility copies before invoking the canonical clear RPC', async () => {
     const supabase = makeSupabase();
     const result = await storePinCredential(
-      supabase as any,
+      supabase as unknown as SupabaseClient,
       identity,
       null,
       { logTag: '[TEST]', uidLabel: '1111...1111' }
@@ -78,7 +79,7 @@ describe('storePinCredential', () => {
   it('does not clear the canonical PIN if legacy compatibility cleanup fails', async () => {
     const supabase = makeSupabase('permission denied');
     const result = await storePinCredential(
-      supabase as any,
+      supabase as unknown as SupabaseClient,
       identity,
       null,
       { logTag: '[TEST]', uidLabel: '1111...1111' }
