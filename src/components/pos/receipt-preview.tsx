@@ -258,19 +258,25 @@ export function ReceiptPreview({ data, onClose, className, onPrint }: ReceiptPre
             <span className="font-bold truncate uppercase text-right">{data.attendantName}</span>
           </div>
         )}
-        {isCarwash && (data.vehicleMake || data.vehicleModel) && (
+        {isCarwash && data.jobType !== 'CARPET' && (data.vehicleMake || data.vehicleModel) && (
           <div className="flex justify-between gap-1">
-            <span className="shrink-0">VEHICLE  :</span>
+            <span className="shrink-0">{String(data.vehicleMake || '').toUpperCase() === 'MOTORBIKE' ? 'VEHICLE TYPE:' : 'VEHICLE  :'}</span>
             <span className="truncate uppercase text-right">{[data.vehicleMake, data.vehicleModel].filter(Boolean).join(' ')}</span>
           </div>
         )}
         {isCarwash && data.plateNumber && (
           <div className="flex justify-between gap-1">
-            <span>REG NO   :</span>
+            <span>{data.jobType === 'CARPET' ? 'REFERENCE:' : 'REG NO   :'}</span>
             <span className="font-bold uppercase">{data.plateNumber}</span>
           </div>
         )}
-        {isCarwash && data.vehicleColor && (
+        {isCarwash && data.jobType === 'CARPET' && data.carpetDimensions && (
+          <div className="flex justify-between gap-1">
+            <span>DIMENSIONS:</span>
+            <span className="font-bold uppercase text-right">{data.carpetDimensions}</span>
+          </div>
+        )}
+        {isCarwash && data.jobType !== 'CARPET' && data.vehicleColor && (
           <div className="flex justify-between gap-1">
             <span>COLOUR   :</span>
             <span className="uppercase">{data.vehicleColor}</span>
