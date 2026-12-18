@@ -8,7 +8,6 @@ import {
   assertStaffAccessAllowed,
   getStoredPinCredentials,
   resolveStaffIdentity,
-  staffIdentityUids,
   type StaffIdentity,
 } from '@/lib/staff-identity';
 import { PRIMARY_SUPER_ADMIN_ID } from '@/lib/primary-admin';
@@ -43,7 +42,6 @@ function requestIp(request: NextRequest): string {
 }
 
 interface AuthenticatedStaff {
-  authUid: string;
   identity: StaffIdentity;
   role: string;
   db: ReturnType<typeof getDbAdmin>;
@@ -65,7 +63,7 @@ async function authenticatedStaff(_request: NextRequest): Promise<AuthenticatedS
   const role = roleFor(identity, data.user.id);
   if (!STAFF_ROLES.has(role)) throw new Error('STAFF_REQUIRED');
 
-  return { authUid: data.user.id, identity, role, db, supaAdmin };
+  return { identity, role, db, supaAdmin };
 }
 
 function safeProfile(uid: string, profile: Record<string, unknown>, hasPin: boolean) {
