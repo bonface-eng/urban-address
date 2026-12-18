@@ -9,6 +9,7 @@ describe('shared staff terminal journey', () => {
   const welcome = read('src/components/pos/terminal-welcome.tsx');
   const terminal = read('src/hooks/use-terminal.tsx');
   const pinApi = read('src/app/api/terminal/pin/route.ts');
+  const settings = read('src/app/settings/page.tsx');
   const adminAuth = read('src/lib/admin-auth.ts');
   const pinCredentials = read('src/lib/pin-credentials.ts');
   const adminSql = read('supabase/migrations/20261127000009_admin_full_access.sql');
@@ -49,6 +50,15 @@ describe('shared staff terminal journey', () => {
     expect(lock).toContain("action: 'register'");
     expect(lock).toContain('Optional 4-digit PIN');
     expect(lock).not.toContain('acknowledge-disclaimer');
+  });
+
+  it('does not send Supabase access tokens to Firebase token verifiers for PIN setup', () => {
+    expect(lock).not.toContain('getIdToken');
+    expect(lock).not.toContain('Authorization:');
+    expect(settings).not.toContain('getIdToken');
+    expect(settings).not.toContain('Authorization:');
+    expect(pinApi).toContain('supabase.auth.getUser()');
+    expect(pinApi).not.toContain('verifyIdToken');
   });
 
   it('uses a server-verified PIN and a normal Supabase Auth cookie session to switch the active identity', () => {
