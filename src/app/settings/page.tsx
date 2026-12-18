@@ -51,13 +51,14 @@ export default function ProfilePage() {
     }
     setSavingPin(true);
     try {
-      const token = await user.getIdToken();
       const response = await fetch('/api/terminal/pin', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'set-own-pin', pin: cleanPin }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not update terminal PIN.');
       setOptionalPin('');
       toast({
