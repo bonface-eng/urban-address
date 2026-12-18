@@ -34,7 +34,7 @@ interface AuthenticatedStaff {
   authUid: string;
   identity: StaffIdentity;
   role: string;
-  db: admin.firestore.Firestore;
+  db: ReturnType<typeof getDbAdmin>;
   supaAdmin: ReturnType<typeof getSupabaseAdminClient>;
 }
 
@@ -301,7 +301,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         user: { id: target.supabaseId, displayName: target.displayName, role: targetRole },
-      });;
+      });
     }
 
     return jsonError('Unsupported terminal action.', 400);
