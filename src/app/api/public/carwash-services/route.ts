@@ -60,12 +60,77 @@ const MOTORBIKE_FALLBACK_SERVICE: CarWashService = {
   commission: 30,
 };
 
+
+const STEAM_WASH_FALLBACK_SERVICES: CarWashService[] = [
+  {
+    id: 'pdf-dLwDGxCKlenB8PI5FmGa',
+    name: 'Engine Wash Steam',
+    serviceType: 'vehicle',
+    category: 'Detailing',
+    pricingType: 'fixed',
+    price: 1000,
+    currency: 'KES',
+    isActive: true,
+    sortOrder: 1001,
+    commission: 30,
+  },
+  {
+    id: 'pdf-ipwaPy4JWC8D2vuIJAnp',
+    name: 'steam wash',
+    serviceType: 'vehicle',
+    category: 'Detailing',
+    pricingType: 'fixed',
+    price: 1200,
+    currency: 'KES',
+    isActive: true,
+    sortOrder: 1002,
+    commission: 30,
+  },
+  {
+    id: 'pdf-EEVYXbZvgPNVtpiBuZzL',
+    name: 'steam wash',
+    serviceType: 'vehicle',
+    category: 'Detailing',
+    pricingType: 'fixed',
+    price: 1300,
+    currency: 'KES',
+    isActive: true,
+    sortOrder: 1002,
+    commission: 30,
+  },
+  {
+    id: 'pdf-zqnjMvYfN2PicftlOT0x',
+    name: 'steam wash',
+    serviceType: 'vehicle',
+    category: 'Detailing',
+    pricingType: 'fixed',
+    price: 1500,
+    currency: 'KES',
+    isActive: true,
+    sortOrder: 1002,
+    commission: 30,
+  },
+  {
+    id: 'pdf-hW43EDGwb4SLpjmecSwj',
+    name: 'STEAM WASH',
+    serviceType: 'vehicle',
+    category: 'Detailing',
+    pricingType: 'fixed',
+    price: 2000,
+    currency: 'KES',
+    isActive: true,
+    sortOrder: 1002,
+    commission: 30,
+  },
+];
+
 function getFallbackServices(): CarWashService[] {
   return [
     ...CAR_WASH_SERVICES.filter((service) => service.isActive).map((service) => ({
       ...service,
       serviceType: resolveCarwashServiceType(service.serviceType),
     })),
+    ...STEAM_WASH_FALLBACK_SERVICES,
     ...CARPET_FALLBACK_SERVICES,
     MOTORBIKE_FALLBACK_SERVICE,
   ];
