@@ -40,6 +40,12 @@ export function validateServerSupabaseEnv(): void {
       `[ENV] Missing required server Supabase environment variable(s): ${missing.join(', ')}. Check .env or deployment environment settings.`
     );
   }
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+  // Catch common Vercel placeholder values before they reach Supabase. Do not
+  // log the key itself; Supabase supports both legacy JWT and sb_secret keys.
+  if (/^\\[.*\\]$/.test(serviceKey) || /(paste[_ -]?your|your[_ -]?service|replace[_ -]?me|change[_ -]?me|supabase_service_role_key)/i.test(serviceKey)) {
+    throw new Error('[ENV] SUPABASE_SERVICE_ROLE_KEY contains a placeholder value. Set the real Supabase server secret in Vercel for the active Production/Preview environment, then redeploy.');
+  }
 }
 
 export function validateMigrationEnv(): void {
