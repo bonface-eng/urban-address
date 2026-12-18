@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import * as admin from '@/lib/db/admin';
-import { getAdminApp, getDbAdmin } from '@/lib/db/admin';
+import { getDbAdmin } from '@/lib/db/admin';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createPinHash, maskIdentifier, verifyPinHashDetailed } from '@/lib/admin-auth';
 import { terminalPinAttemptLimiter } from '@/lib/pin-credentials';
@@ -38,28 +38,22 @@ interface AuthenticatedStaff {
   supaAdmin: ReturnType<typeof getSupabaseAdminClient>;
 }
 
-async function authenticatedStaff(request: NextRequest): Promise<AuthenticatedStaff> {
-  const header = request.headers.get('authorization') || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) throw new Error('AUTH_REQUIRED');
+async function authenticatedStaff(_request: NextRequest): Promise<AuthenticatedStaff> {
+  // Supabase Auth cookies are the only accepted authentication credential.
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) throw new Error('AUTH_REQUIRED');
 
-  getAdminApp();
-  const decoded = await admin.auth().verifyIdToken(token);
   const db = getDbAdmin();
   const supaAdmin = getSupabaseAdminClient();
-
-  // decoded.uid may be the legacy Firebase UID while decoded.sub is always the
-  // Supabase UUID. Resolve either form to the same canonical profile.
-  const identity =
-    (await resolveStaffIdentity(supaAdmin, decoded.uid)) ||
-    (await resolveStaffIdentity(supaAdmin, String(decoded.sub || '')));
-  if (!identity) throw new Error('STAFF_REQUIRED');
+  const identity = await resolveStaffIdentity(supaAdmin, data.user.id);
+  if (!identity || identity.supabaseId !== data.user.id) throw new Error('STAFF_REQUIRED');
 
   assertStaffAccessAllowed(identity);
-  const role = roleFor(identity, decoded.uid);
+  const role = roleFor(identity, data.user.id);
   if (!STAFF_ROLES.has(role)) throw new Error('STAFF_REQUIRED');
 
-  return { authUid: decoded.uid, identity, role, db, supaAdmin };
+  return { authUid: data.user.id, identity, role, db, supaAdmin };
 }
 
 function safeProfile(uid: string, profile: Record<string, unknown>, hasPin: boolean) {
@@ -143,7 +137,7 @@ export async function POST(request: NextRequest) {
       }
 
       const existingMember = await deviceRef.collection('staff_members').doc(target.supabaseId).get();
-      const credentials = await getStoredPinCredentials(supaAdmin, target, { deviceId, db, rawIdentifier: targetUid });
+      const credentials = await getStoredPinCredentials(supaAdmin, target, { deviceId, rawIdentifier: targetUid });
       const canonicalPin = credentials.find((credential) => credential.source === 'staff_pins');
       const nowIso = new Date().toISOString();
 
@@ -221,7 +215,6 @@ export async function POST(request: NextRequest) {
 
       const credentials = await getStoredPinCredentials(supaAdmin, target, {
         deviceId,
-        db,
         rawIdentifier: targetUid,
       });
       if (credentials.length === 0) {
@@ -258,26 +251,57 @@ export async function POST(request: NextRequest) {
         pepperId: matched.pepperId,
       });
 
-      // Issue a real Supabase session for the canonical Supabase Auth user.
-      // `createCustomToken` encodes a verified {access_token, refresh_token}
-      // pair; the browser consumes it through setSession.
-      const customToken = await admin.auth().createCustomToken(target.supabaseId, {
-        deviceId,
-        actorUid: actor.supabaseId,
+      // Exchange the verified PIN for a normal Supabase Auth session.
+      // The server writes HttpOnly Supabase cookies; no Firebase token is exposed.
+      const { data: linkData, error: linkError } = await supaAdmin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: target.email,
       });
+      const tokenHash = linkData?.properties?.hashed_token;
+      if (linkError || !tokenHash || linkData?.user?.id !== target.supabaseId) {
+        console.error('[TERMINAL_PIN_SESSION]', {
+          category: 'MAGIC_LINK_GENERATION_FAILED',
+          message: linkError?.message || 'Generated Auth identity did not match the staff profile.',
+        });
+        return jsonError('PIN verified, but a secure Supabase session could not be created. Please sign in with your password.', 503);
+      }
 
-      await db.collection('audit_logs').add({
-        action: 'TERMINAL_PIN_SIGN_IN',
-        userId: target.supabaseId,
-        actorId: actor.supabaseId,
-        details: `${target.displayName} switched onto POS terminal using their 4-digit PIN.`,
-        deviceId,
-        role: targetRole,
-        timestamp: Date.now(),
-        severity: 'INFO',
+      const sessionClient = await createSupabaseServerClient();
+      const { data: sessionData, error: sessionError } = await sessionClient.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'magiclink',
       });
+      if (sessionError || !sessionData.user || sessionData.user.id !== target.supabaseId || !sessionData.session) {
+        await sessionClient.auth.signOut().catch(() => undefined);
+        console.error('[TERMINAL_PIN_SESSION]', {
+          category: 'SESSION_EXCHANGE_FAILED',
+          message: sessionError?.message || 'Session identity did not match the verified staff profile.',
+        });
+        return jsonError('PIN verified, but a secure Supabase session could not be created. Please sign in with your password.', 503);
+      }
 
-      return NextResponse.json({ customToken });
+      // Audit logging must never invalidate a successfully established session.
+      try {
+        await db.collection('audit_logs').add({
+          action: 'TERMINAL_PIN_SIGN_IN',
+          userId: target.supabaseId,
+          actorId: actor.supabaseId,
+          details: target.displayName + ' switched onto POS terminal using their 4-digit PIN.',
+          deviceId,
+          role: targetRole,
+          timestamp: Date.now(),
+          severity: 'INFO',
+        });
+      } catch (auditError) {
+        console.warn('[TERMINAL_PIN_AUDIT]', {
+          message: auditError instanceof Error ? auditError.message : 'Audit write unavailable.',
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        user: { id: target.supabaseId, displayName: target.displayName, role: targetRole },
+      });;
     }
 
     return jsonError('Unsupported terminal action.', 400);
