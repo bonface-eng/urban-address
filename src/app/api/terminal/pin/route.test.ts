@@ -237,6 +237,20 @@ describe('POST /api/terminal/pin', () => {
     expect(mocks.generateLink).not.toHaveBeenCalled();
   });
 
+  it('does not accept a Firebase Bearer token as a substitute for a Supabase Auth session', async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: 'No Supabase session' } });
+    const request = new Request('http://localhost/api/terminal/pin', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer firebase-token-is-not-a-supabase-session',
+      },
+      body: JSON.stringify({ action: 'set-own-pin', pin: '5678' }),
+    }) as NextRequest;
+
+    expect((await POST(request)).status).toBe(401);
+  });
+
   it('fails closed when the durable Supabase rate limiter is unavailable', async () => {
     state.rateLimitError = 'RPC unavailable';
     const response = await POST(makeRequest('verify-pin'));
