@@ -306,7 +306,7 @@ export default function CarwashPOS() {
   }, [rawPendingOrders, recallSearch]);
 
   const plateSuggestions = useMemo(() => {
-    if (jobType !== 'VEHICLE' || !plateNumber || plateNumber.length < 2) return [];
+    if (jobType !== 'VEHICLE' || vehicleKind === 'MOTORBIKE' || !plateNumber || plateNumber.length < 2) return [];
     const normalizedInput = plateNumber.toUpperCase().trim();
     const suggestionsMap = new Map<string, { plate: string; make?: string; model?: string; color?: string }>();
     (recentJobs || []).forEach((job) => {
@@ -316,7 +316,7 @@ export default function CarwashPOS() {
       }
     });
     return Array.from(suggestionsMap.values()).slice(0, 6);
-  }, [recentJobs, plateNumber, jobType]);
+  }, [recentJobs, plateNumber, jobType, vehicleKind]);
 
   const handleSelectSuggestion = (s: { plate: string; make?: string; model?: string; color?: string }) => {
     setPlateNumber(s.plate);
@@ -389,6 +389,8 @@ export default function CarwashPOS() {
     }
     setVehicleKind(nextKind);
     setSelectedCategory('All');
+    setPlateNumber('');
+    setShowPlateSuggestions(false);
     setVehicleMake(nextKind === 'MOTORBIKE' ? 'MOTORBIKE' : '');
     setVehicleModel('');
     setVehicleColor('#FFFFFF');
