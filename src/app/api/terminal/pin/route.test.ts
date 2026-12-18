@@ -10,21 +10,27 @@ const DEVICE_ID = 'terminal-device-001';
 const PEPPER = 'current-test-pepper';
 
 const mocks = vi.hoisted(() => ({
-  verifyIdToken: vi.fn(),
-  createCustomToken: vi.fn(),
+  getUser: vi.fn(),
+  verifyOtp: vi.fn(),
+  signOut: vi.fn(),
+  generateLink: vi.fn(),
   getDbAdmin: vi.fn(),
   getSupabaseAdminClient: vi.fn(),
-  auditAdd: vi.fn(),
 }));
 
 vi.mock('@/lib/db/admin', () => ({
-  getAdminApp: vi.fn(),
   getDbAdmin: () => mocks.getDbAdmin(),
-  auth: () => ({
-    verifyIdToken: mocks.verifyIdToken,
-    createCustomToken: mocks.createCustomToken,
-  }),
   firestore: { FieldValue: { increment: vi.fn() } },
+}));
+
+vi.mock('@/lib/supabase/server', () => ({
+  createSupabaseServerClient: async () => ({
+    auth: {
+      getUser: mocks.getUser,
+      verifyOtp: mocks.verifyOtp,
+      signOut: mocks.signOut,
+    },
+  }),
 }));
 
 vi.mock('@/lib/supabase/admin', () => ({
@@ -37,7 +43,6 @@ interface TestState {
   profile: any;
   staffPins: any[];
   terminalRows: any[];
-  legacyPin?: { salt: string; hash: string };
   writeError: string | null;
   auditCalls: number;
 }
@@ -72,9 +77,7 @@ function makeSupabase(state: TestState) {
       },
       limit: () => b,
       maybeSingle: async () => {
-        const rows = rowsFor(table, filters, state).filter((row) =>
-          filters.every((filter) => ('in' in filter ? true : String(row[filter.c] || '') === String(filter.v)))
-        );
+        const rows = rowsFor(table, filters, state);
         return { data: rows[0] || null, error: null };
       },
       upsert: async () => ({ error: state.writeError ? { message: state.writeError } : null }),
@@ -95,20 +98,17 @@ function makeSupabase(state: TestState) {
     };
     return b;
   };
-  return { from: builder };
+
+  return {
+    from: builder,
+    rpc: async () => ({ data: null, error: state.writeError ? { message: state.writeError } : null }),
+    auth: { admin: { generateLink: mocks.generateLink } },
+  };
 }
 
 function makeDb(state: TestState) {
   const memberDoc = () => ({
-    get: async () => ({
-      exists: Boolean(state.legacyPin),
-      data: () => ({}),
-      get: (field: string) => {
-        if (field === 'pinSalt') return state.legacyPin?.salt;
-        if (field === 'pinHash') return state.legacyPin?.hash;
-        return undefined;
-      },
-    }),
+    get: async () => ({ exists: false, data: () => ({}), get: () => undefined }),
     collection: () => ({ doc: () => memberDoc() }),
   });
   return {
@@ -118,7 +118,7 @@ function makeDb(state: TestState) {
       }
       return {
         doc: () => (name === 'terminal_devices' ? memberDoc() : {
-          get: async () => ({ exists: true, data: () => ({}), get: () => undefined }),
+          get: async () => ({ exists: false, data: () => ({}), get: () => undefined }),
           collection: () => ({ doc: () => memberDoc() }),
         }),
       };
@@ -130,10 +130,7 @@ function makeRequest(action: string, extra: Record<string, any> = {}) {
   const body = { action, deviceId: DEVICE_ID, targetUid: LEGACY_UID, pin: '1234', ...extra };
   return new Request('http://localhost/api/terminal/pin', {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer valid-token',
-    },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   }) as NextRequest;
 }
@@ -154,7 +151,6 @@ function makeState(): TestState {
     },
     staffPins: [{ uid: SUPABASE_ID, pin_salt: 'salt', pin_hash: scryptSync('1234', 'salt' + PEPPER, 64).toString('hex') }],
     terminalRows: [],
-    legacyPin: undefined,
     writeError: null,
     auditCalls: 0,
   };
@@ -169,18 +165,28 @@ describe('POST /api/terminal/pin', () => {
     vi.clearAllMocks();
     terminalPinAttemptLimiter.clear(`${SUPABASE_ID}:${DEVICE_ID}`);
     state = makeState();
-    mocks.verifyIdToken.mockResolvedValue({ uid: LEGACY_UID, sub: SUPABASE_ID, email: 'cashier@example.com' });
-    mocks.createCustomToken.mockResolvedValue('{"access_token":"a","refresh_token":"r"}');
+    mocks.getUser.mockResolvedValue({ data: { user: { id: SUPABASE_ID, email: 'cashier@example.com' } }, error: null });
+    mocks.verifyOtp.mockResolvedValue({
+      data: { user: { id: SUPABASE_ID }, session: { access_token: 'access', refresh_token: 'refresh' } },
+      error: null,
+    });
+    mocks.signOut.mockResolvedValue({ error: null });
+    mocks.generateLink.mockResolvedValue({
+      data: { properties: { hashed_token: 'one-time-token-hash' }, user: { id: SUPABASE_ID } },
+      error: null,
+    });
     mocks.getSupabaseAdminClient.mockImplementation(() => makeSupabase(state));
     mocks.getDbAdmin.mockImplementation(() => makeDb(state));
   });
 
-  it('accepts an existing PIN stored under the UUID when the client sends a legacy uid', async () => {
+  it('authenticates with the Supabase cookie and exchanges a valid PIN for a Supabase session', async () => {
     const response = await POST(makeRequest('verify-pin'));
     const payload = await response.json();
     expect(response.status).toBe(200);
-    expect(payload.customToken).toBe('{"access_token":"a","refresh_token":"r"}');
-    expect(mocks.createCustomToken).toHaveBeenCalledWith(SUPABASE_ID, expect.any(Object));
+    expect(payload).toMatchObject({ success: true, user: { id: SUPABASE_ID, role: 'CASHIER' } });
+    expect(mocks.getUser).toHaveBeenCalledOnce();
+    expect(mocks.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'cashier@example.com' });
+    expect(mocks.verifyOtp).toHaveBeenCalledWith({ token_hash: 'one-time-token-hash', type: 'magiclink' });
     expect(state.auditCalls).toBe(1);
   });
 
@@ -191,52 +197,64 @@ describe('POST /api/terminal/pin', () => {
       pin_hash: scryptSync('1234', 'legacy-salt' + 'old-pepper', 64).toString('hex'),
     }];
     process.env.STAFF_PIN_LEGACY_PEPPERS = 'old-pepper';
-
-    const response = await POST(makeRequest('verify-pin'));
-    expect(response.status).toBe(200);
+    expect((await POST(makeRequest('verify-pin'))).status).toBe(200);
   });
 
-  it('rejects an old PIN left in a legacy member record after a canonical replacement', async () => {
+  it('does not let a stale terminal compatibility PIN override the canonical PIN', async () => {
     state.staffPins = [{
       uid: SUPABASE_ID,
       pin_salt: 'new-salt',
       pin_hash: scryptSync('5678', 'new-salt' + PEPPER, 64).toString('hex'),
     }];
-    state.legacyPin = {
-      salt: 'old-salt',
-      hash: scryptSync('1234', 'old-salt' + PEPPER, 64).toString('hex'),
-    };
+    state.terminalRows = [{
+      uid: SUPABASE_ID,
+      device_id: DEVICE_ID,
+      pin_salt: 'old-salt',
+      pin_hash: scryptSync('1234', 'old-salt' + PEPPER, 64).toString('hex'),
+    }];
 
     expect((await POST(makeRequest('verify-pin', { pin: '1234' }))).status).toBe(401);
     expect((await POST(makeRequest('verify-pin', { pin: '5678' }))).status).toBe(200);
   });
 
-  it('rejects an incorrect PIN without issuing a session', async () => {
+  it('rejects an incorrect PIN without creating a Supabase session', async () => {
     const response = await POST(makeRequest('verify-pin', { pin: '9999' }));
     expect(response.status).toBe(401);
-    expect(mocks.createCustomToken).not.toHaveBeenCalled();
+    expect(mocks.generateLink).not.toHaveBeenCalled();
+    expect(mocks.verifyOtp).not.toHaveBeenCalled();
     expect(state.auditCalls).toBe(0);
   });
 
   it('reports a missing PIN instead of treating it as invalid', async () => {
     state.staffPins = [];
-    const response = await POST(makeRequest('verify-pin'));
-    expect(response.status).toBe(409);
+    expect((await POST(makeRequest('verify-pin'))).status).toBe(409);
   });
 
-  it('does not report success when a PIN write fails', async () => {
+  it('does not report success when the canonical Supabase PIN write fails', async () => {
     state.writeError = 'permission denied';
     const response = await POST(makeRequest('set-own-pin', { pin: '5678' }));
     expect(response.status).toBe(500);
-    const payload = await response.json();
-    expect(payload.success).toBeUndefined();
+    expect((await response.json()).success).toBeUndefined();
   });
 
   it('blocks disabled and unapproved staff', async () => {
     state.profile = { ...state.profile, disabled: true };
     expect((await POST(makeRequest('verify-pin'))).status).toBe(403);
-
     state.profile = { ...makeState().profile, approval_status: 'pending' };
     expect((await POST(makeRequest('verify-pin'))).status).toBe(403);
+  });
+
+  it('fails closed when Supabase Auth does not return the authenticated user', async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: 'invalid session' } });
+    expect((await POST(makeRequest('set-own-pin', { pin: '5678' }))).status).toBe(401);
+  });
+
+  it('fails closed when the Supabase magic-link user does not match the verified staff profile', async () => {
+    mocks.generateLink.mockResolvedValue({
+      data: { properties: { hashed_token: 'wrong-user-token' }, user: { id: '22222222-2222-4222-8222-222222222222' } },
+      error: null,
+    });
+    expect((await POST(makeRequest('verify-pin'))).status).toBe(503);
+    expect(mocks.verifyOtp).not.toHaveBeenCalled();
   });
 });
