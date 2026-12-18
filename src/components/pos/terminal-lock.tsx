@@ -176,10 +176,11 @@ export function TerminalLock({ children, unit }: { children: React.ReactNode; un
     let cancelled = false;
     (async () => {
       try {
-        const token = await authUser.getIdToken();
         const response = await fetch('/api/terminal/pin', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'register', targetUid: authUser.uid, deviceId }),
         });
         const payload = await response.json();
