@@ -20,7 +20,7 @@ async function countOrdersReferencing(supabase: ReturnType<typeof getSupabaseAdm
     .from('orders')
     .select('id', { count: 'exact', head: true })
     .contains('items', [{ productId }]);
-  if (error) return 0;
+  if (error) throw new Error(`Failed to count inventory order references: ${error.message}`);
   return count ?? 0;
 }
 
@@ -29,7 +29,7 @@ async function countEq(supabase: ReturnType<typeof getSupabaseAdminClient>, tabl
     .from(table)
     .select('id', { count: 'exact', head: true })
     .eq(column, value);
-  if (error) return 0;
+  if (error) throw new Error(`Failed to count inventory references in ${table}: ${error.message}`);
   return count ?? 0;
 }
 
